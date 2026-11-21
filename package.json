@@ -1,0 +1,19 @@
+{
+  "name": "voiceshop",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
+    "test": "npm run test -w @voiceshop/core && npm run test -w @voiceshop/server",
+    "db:start": "npm run db:start -w @voiceshop/server",
+    "dev:server": "npm run dev -w @voiceshop/server",
+    "dev:web": "npm run dev -w @voiceshop/web"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vitest": "4.1.12",
+    "tsx": "4.20.6",
+    "@types/node": "24.10.1"
+  }
+}

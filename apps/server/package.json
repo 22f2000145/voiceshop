@@ -1,0 +1,27 @@
+{
+  "name": "@voiceshop/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "db:start": "tsx scripts/dev-db.ts",
+    "migrate": "tsx src/db/migrate.ts",
+    "dev": "tsx watch src/main.ts",
+    "start": "NODE_ENV=production tsx src/main.ts",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@voiceshop/core": "*",
+    "@fastify/cookie": "11.1.5",
+    "@fastify/helmet": "13.2.0",
+    "@fastify/static": "10.1.10",
+    "fastify": "5.12.7",
+    "jose": "6.1.0",
+    "pg": "8.16.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "8.15.6",
+    "embedded-postgres": "17.6.0-beta.15"
+  }
+}

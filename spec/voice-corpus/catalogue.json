@@ -1,0 +1,23 @@
+{
+  "items": [
+    {"id":"atta-loose","name":"Atta loose","unit":"kg","price_paise":4000,"aliases":["atta","aata","gehun atta","flour"]},
+    {"id":"aashirvaad-5kg","name":"Aashirvaad Atta 5 kg","unit":"pcs","price_paise":28000,"aliases":["aashirvaad","atta packet"]},
+    {"id":"surf-1kg","name":"Surf Excel 1 kg","unit":"pcs","price_paise":13000,"aliases":["surf","surf excel"]},
+    {"id":"maggi","name":"Maggi","unit":"pcs","price_paise":1400,"aliases":["maggi","maggie","noodles"]},
+    {"id":"chawal","name":"Chawal","unit":"kg","price_paise":6000,"aliases":["chawal","chaval","rice"]},
+    {"id":"parle-g","name":"Parle-G","unit":"pcs","price_paise":1000,"aliases":["parle g","parle","parle ji","biscuit"],"units":[{"name":"peti","factor_milli":24000}]},
+    {"id":"cheeni","name":"Cheeni","unit":"kg","price_paise":4600,"aliases":["cheeni","chini","sugar","shakkar"]},
+    {"id":"tel","name":"Sarson Tel","unit":"l","price_paise":18000,"aliases":["tel","sarson tel","oil","mustard oil"]},
+    {"id":"doodh","name":"Doodh","unit":"l","price_paise":6600,"aliases":["doodh","dudh","milk"]},
+    {"id":"anda","name":"Anda","unit":"pcs","price_paise":700,"aliases":["anda","ande","egg","eggs"],"units":[{"name":"dozen","factor_milli":12000}]},
+    {"id":"namak","name":"Tata Namak","unit":"pcs","price_paise":2800,"aliases":["namak","salt","tata namak"]},
+    {"id":"kurkure","name":"Kurkure","unit":"pcs","price_paise":2000,"aliases":["kurkure"]},
+    {"id":"dal-arhar","name":"Arhar Dal","unit":"kg","price_paise":16000,"aliases":["arhar dal","toor dal","arhar"]},
+    {"id":"dal-moong","name":"Moong Dal","unit":"kg","price_paise":12000,"aliases":["moong dal","moong"]}
+  ],
+  "customers": [
+    {"id":"sharma","name":"Sharma ji"},
+    {"id":"verma","name":"Verma ji"},
+    {"id":"gupta","name":"Gupta aunty","nickname":"gupta"}
+  ]
+}

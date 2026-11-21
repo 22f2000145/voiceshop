@@ -1,0 +1,118 @@
+import { useState } from 'react';
+import { api, newId } from '../api';
+import type { Me } from '../App';
+import { Button, ErrorText, Field, Modal, qtyText, rs, toPaise, useAsync } from '../ui';
+import type { Item } from './Billing';
+
+export default function Items({ me }: { me: Me }) {
+  const perms = me.current_shop!.permissions;
+  const [q, setQ] = useState('');
+  const list = useAsync(() => api<{ items: Item[] }>('GET', `/items${q ? `?q=${encodeURIComponent(q)}` : ''}`), [q]);
+  const [edit, setEdit] = useState<Item | 'new' | null>(null);
+  return (
+    <div className="screen">
+      <div className="row">
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Dhoondo" aria-label="Search items" maxLength={60} />
+        {perms.includes('item.create') && <Button onClick={() => setEdit('new')}>+ Naya</Button>}
+      </div>
+      <ErrorText error={list.error} />
+      {list.data?.items.map((i) => (
+        <button key={i.id} className="list-row" onClick={() => setEdit(i)}>
+          <div>
+            <strong>{i.name}</strong> {i.needs_details && <span className="tag">details</span>} {i.needs_count && <span className="tag warn">count</span>}
+            <div className="muted small">{i.aliases.slice(0, 4).map((a) => a.alias).join(', ')}</div>
+          </div>
+          <div className="right">
+            <div>{rs(i.price_paise)}/{i.unit}</div>
+            <div className={`small ${i.stock_milli <= i.low_level_milli ? 'warn' : 'muted'}`}>{qtyText(i.stock_milli, i.unit)}</div>
+          </div>
+        </button>
+      ))}
+      {edit && <ItemForm me={me} item={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), list.reload())} />}
+    </div>
+  );
+}
+
+function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; onClose: () => void; onSaved: () => void }) {
+  const perms = me.current_shop!.permissions;
+  const [name, setName] = useState(item?.name ?? '');
+  const [unit, setUnit] = useState<Item['unit']>(item?.unit ?? 'pcs');
+  const [price, setPrice] = useState(item ? String(item.price_paise / 100) : '');
+  const [cost, setCost] = useState(item?.cost_paise != null ? String(item.cost_paise / 100) : '');
+  const [aliases, setAliases] = useState('');
+  const [stock, setStock] = useState('');
+  const [low, setLow] = useState(item ? String(item.low_level_milli / 1000) : '');
+  const [err, setErr] = useState<unknown>(null);
+  const canPrice = !item || perms.includes('item.price');
+  const canCost = perms.includes('cost.view');
+  const save = async () => {
+    setErr(null);
+    try {
+      const p = toPaise(price);
+      if (p === null) throw new Error('Daam sahi daalein.');
+      const c = cost ? toPaise(cost) : null;
+      const lowMilli = low ? Math.round(Number(low) * 1000) : 0;
+      if (!Number.isFinite(lowMilli) || lowMilli < 0) throw new Error('Low level sahi daalein.');
+      if (!item) {
+        const st = stock ? Math.round(Number(stock) * 1000) : 0;
+        await api('POST', '/items', {
+          name, unit, price_paise: p, low_level_milli: lowMilli,
+          ...(canCost && c !== null ? { cost_paise: c } : {}),
+          ...(st > 0 ? { opening_stock_milli: st } : {}),
+          aliases: aliases.split(',').map((a) => a.trim()).filter(Boolean).slice(0, 20),
+        });
+      } else {
+        await api('PATCH', `/items/${item.id}`, {
+          name, low_level_milli: lowMilli, expected_version: item.version,
+          ...(canPrice && p !== item.price_paise ? { price_paise: p } : {}),
+          ...(canCost && cost !== '' && c !== item.cost_paise ? { cost_paise: c } : {}),
+          needs_details: false,
+        });
+        for (const a of aliases.split(',').map((x) => x.trim()).filter(Boolean)) await api('POST', `/items/${item.id}/aliases`, { alias: a });
+      }
+      onSaved();
+    } catch (e) {
+      setErr(e);
+    }
+  };
+  return (
+    <Modal title={item ? item.name : 'Naya item'} onClose={onClose}>
+      <Field label="Naam"><input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
+      {!item && (
+        <div className="seg">
+          {(['pcs', 'kg', 'l'] as const).map((u) => <button key={u} className={unit === u ? 'on' : ''} onClick={() => setUnit(u)}>{u}</button>)}
+        </div>
+      )}
+      <Field label={`Bikri daam ₹ / ${unit}`}><input inputMode="decimal" value={price} disabled={!canPrice} onChange={(e) => setPrice(e.target.value)} /></Field>
+      {canCost && <Field label={`Kharid daam ₹ / ${unit}`}><input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>}
+      {!item && <Field label={`Abhi stock (${unit})`}><input inputMode="decimal" value={stock} onChange={(e) => setStock(e.target.value)} /></Field>}
+      <Field label={`Kam stock alert (${unit})`}><input inputMode="decimal" value={low} onChange={(e) => setLow(e.target.value)} /></Field>
+      <Field label="Aur naam (comma se), jaise: namak, salt"><input value={aliases} maxLength={300} onChange={(e) => setAliases(e.target.value)} /></Field>
+      {item && <p className="muted small">Naam: {item.aliases.map((a) => a.alias).join(', ')}</p>}
+      <ErrorText error={err} />
+      <div className="row">
+        <Button big onClick={save}>Save</Button>
+        {item && perms.includes('item.archive') && (
+          <Button kind="danger" onClick={async () => { try { await api('POST', `/items/${item.id}/archive`); onSaved(); } catch (e) { setErr(e); } }}>Archive</Button>
+        )}
+      </div>
+      {item && perms.includes('stock.in') && <StockInline item={item} onDone={onSaved} />}
+    </Modal>
+  );
+}
+
+function StockInline({ item, onDone }: { item: Item; onDone: () => void }) {
+  const [qty, setQty] = useState('');
+  const [err, setErr] = useState<unknown>(null);
+  return (
+    <div className="row">
+      <input inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder={`Maal aaya (${item.unit})`} aria-label="Stock received" />
+      <Button kind="ghost" onClick={async () => {
+        const m = Math.round(Number(qty) * 1000);
+        if (!Number.isFinite(m) || m <= 0) return setErr(new Error('Quantity sahi daalein.'));
+        try { await api('POST', '/stock/in', { client_id: newId(), lines: [{ item_id: item.id, qty_milli: m }] }); onDone(); } catch (e) { setErr(e); }
+      }}>+ Stock</Button>
+      <ErrorText error={err} />
+    </div>
+  );
+}

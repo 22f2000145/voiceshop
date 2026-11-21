@@ -1,0 +1,51 @@
+{"id":"bl-0001","lang":"hinglish","text":"do kilo atta, ek surf, teen maggi","intent":"ADD_TO_BILL","lines":[{"item":"atta-loose","qty_milli":2000},{"item":"surf-1kg","qty_milli":1000},{"item":"maggi","qty_milli":3000}]}
+{"id":"bl-0002","lang":"hi","text":"पाँच केजी आटा और एक बोरा चावल कंप्लीट करो","intent":"ADD_TO_BILL+COMPLETE_BILL","lines":[{"item":"atta-loose","qty_milli":5000},{"item":"chawal","qty_milli":25000}]}
+{"id":"bl-0003","lang":"hinglish","text":"do kilo cheeni ek parle g","intent":"ADD_TO_BILL","lines":[{"item":"cheeni","qty_milli":2000},{"item":"parle-g","qty_milli":1000}]}
+{"id":"bl-0004","lang":"hinglish","text":"100 rupaye ka tel","intent":"ADD_TO_BILL","lines":[{"item":"tel","qty_milli":556}]}
+{"id":"bl-0005","lang":"hinglish","text":"aadha kilo cheeni","intent":"ADD_TO_BILL","lines":[{"item":"cheeni","qty_milli":500}]}
+{"id":"bl-0006","lang":"hinglish","text":"pav kilo moong dal","intent":"ADD_TO_BILL","lines":[{"item":"dal-moong","qty_milli":250}]}
+{"id":"bl-0007","lang":"hinglish","text":"dedh kilo chawal","intent":"ADD_TO_BILL","lines":[{"item":"chawal","qty_milli":1500}]}
+{"id":"bl-0008","lang":"hinglish","text":"dhai kilo atta","intent":"ADD_TO_BILL","lines":[{"item":"atta-loose","qty_milli":2500}]}
+{"id":"bl-0009","lang":"hinglish","text":"saadhe teen kilo chawal","intent":"ADD_TO_BILL","lines":[{"item":"chawal","qty_milli":3500}]}
+{"id":"bl-0010","lang":"hinglish","text":"500 gram arhar dal","intent":"ADD_TO_BILL","lines":[{"item":"dal-arhar","qty_milli":500}]}
+{"id":"bl-0011","lang":"hinglish","text":"ek darjan anda","intent":"ADD_TO_BILL","lines":[{"item":"anda","qty_milli":12000}]}
+{"id":"bl-0012","lang":"hinglish","text":"2kg cheeni","intent":"ADD_TO_BILL","lines":[{"item":"cheeni","qty_milli":2000}]}
+{"id":"bl-0013","lang":"en","text":"add 2 kg flour, one surf","intent":"ADD_TO_BILL","lines":[{"item":"atta-loose","qty_milli":2000},{"item":"surf-1kg","qty_milli":1000}]}
+{"id":"bl-0014","lang":"hinglish","text":"maggi teen","intent":"ADD_TO_BILL","lines":[{"item":"maggi","qty_milli":3000}]}
+{"id":"bl-0015","lang":"hinglish","text":"ek litre doodh aur do maggi","intent":"ADD_TO_BILL","lines":[{"item":"doodh","qty_milli":1000},{"item":"maggi","qty_milli":2000}]}
+{"id":"bl-0016","lang":"hinglish","text":"paanch maggi do kurkure","intent":"ADD_TO_BILL","lines":[{"item":"maggi","qty_milli":5000},{"item":"kurkure","qty_milli":2000}]}
+{"id":"bl-0017","lang":"hinglish","text":"ek tata namak","intent":"ADD_TO_BILL","lines":[{"item":"namak","qty_milli":1000}]}
+{"id":"bl-0018","lang":"hinglish","text":"ek atta packet","intent":"ADD_TO_BILL","lines":[{"item":"aashirvaad-5kg","qty_milli":1000}]}
+{"id":"bl-0019","lang":"hi","text":"दो किलो चीनी","intent":"ADD_TO_BILL","lines":[{"item":"cheeni","qty_milli":2000}]}
+{"id":"bl-0020","lang":"hi","text":"तीन मैगी","intent":"ADD_TO_BILL","lines":[{"item":"maggi","qty_milli":3000}]}
+{"id":"bl-0021","lang":"hinglish","text":"ek peti parle g","intent":"ADD_TO_BILL","lines":[{"item":"parle-g","qty_milli":24000}]}
+{"id":"bl-0022","lang":"hinglish","text":"bees ande","intent":"ADD_TO_BILL","lines":[{"item":"anda","qty_milli":20000}]}
+{"id":"bl-0023","lang":"hinglish","text":"chawal do kilo","intent":"ADD_TO_BILL","lines":[{"item":"chawal","qty_milli":2000}]}
+{"id":"bl-0024","lang":"hinglish","text":"bhaiya ek surf dena","intent":"ADD_TO_BILL","lines":[{"item":"surf-1kg","qty_milli":1000}]}
+{"id":"bl-0025","lang":"hinglish","text":"sawa kilo cheeni","intent":"ADD_TO_BILL","lines":[{"item":"cheeni","qty_milli":1250}]}
+{"id":"bl-0026","lang":"hinglish","text":"paune do kilo atta","intent":"ADD_TO_BILL","lines":[{"item":"atta-loose","qty_milli":1750}]}
+{"id":"bl-0027","lang":"hinglish","text":"50 rupaye ki cheeni","intent":"ADD_TO_BILL","lines":[{"item":"cheeni","qty_milli":1087}]}
+{"id":"bl-0028","lang":"hinglish","text":"maggi teen kar do","intent":"SET_QTY","item":"maggi","qty_milli":3000}
+{"id":"bl-0029","lang":"hinglish","text":"surf hatao","intent":"REMOVE_LINE","item":"surf-1kg"}
+{"id":"bl-0030","lang":"hinglish","text":"20 rupaye kam karo","intent":"DISCOUNT","amount_paise":2000}
+{"id":"bl-0031","lang":"hinglish","text":"10 percent discount","intent":"DISCOUNT","percent_bp":1000}
+{"id":"bl-0032","lang":"hinglish","text":"chawal 58 lagao","intent":"CUSTOM_PRICE","item":"chawal","price_paise":5800}
+{"id":"bl-0033","lang":"hinglish","text":"total kitna hua","intent":"TOTAL"}
+{"id":"bl-0034","lang":"hinglish","text":"bill complete karo","intent":"COMPLETE_BILL"}
+{"id":"bl-0035","lang":"hinglish","text":"bas itna","intent":"COMPLETE_BILL"}
+{"id":"bl-0036","lang":"hinglish","text":"500 diye","intent":"PAY_CASH","tendered_paise":50000}
+{"id":"bl-0037","lang":"hinglish","text":"cash","intent":"PAY_CASH"}
+{"id":"bl-0038","lang":"hinglish","text":"phone pe","intent":"PAY_UPI"}
+{"id":"bl-0039","lang":"hinglish","text":"yupiai","intent":"PAY_UPI"}
+{"id":"bl-0040","lang":"hinglish","text":"Sharma ji ke khaate mein","intent":"PAY_CREDIT","customer":"sharma"}
+{"id":"bl-0041","lang":"hinglish","text":"udhaar mein likh do","intent":"PAY_CREDIT"}
+{"id":"bl-0042","lang":"hinglish","text":"bill rok do","intent":"HOLD_BILL"}
+{"id":"bl-0043","lang":"hinglish","text":"Sharma ji wala bill kholo","intent":"RESUME_BILL"}
+{"id":"bl-0044","lang":"hinglish","text":"bill cancel","intent":"CLEAR_BILL"}
+{"id":"bl-0045","lang":"hinglish","text":"haan","intent":"CONFIRM"}
+{"id":"bl-0046","lang":"hinglish","text":"nahi","intent":"DENY"}
+{"id":"bl-0047","lang":"hinglish","text":"galat hai wapas karo","intent":"UNDO"}
+{"id":"bl-0048","lang":"hinglish","text":"kya bol sakta hoon","intent":"HELP"}
+{"id":"bl-0049","lang":"hinglish","text":"kaish","intent":"PAY_CASH"}
+{"id":"bl-0050","lang":"en","text":"what's the total","intent":"TOTAL"}
+{"id":"bl-0051","lang":"en","text":"remove surf","intent":"REMOVE_LINE","item":"surf-1kg"}

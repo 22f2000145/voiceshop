@@ -1,0 +1,96 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { formatPaise } from '@voiceshop/core';
+
+export const rs = formatPaise;
+
+export function Button(p: { children: ReactNode; onClick?: () => void; kind?: 'primary' | 'ghost' | 'danger'; disabled?: boolean; type?: 'button' | 'submit'; big?: boolean; label?: string }) {
+  return (
+    <button type={p.type ?? 'button'} className={`btn ${p.kind ?? 'primary'} ${p.big ? 'big' : ''}`} onClick={p.onClick} disabled={p.disabled} aria-label={p.label}>
+      {p.children}
+    </button>
+  );
+}
+
+export function Modal(p: { title: string; children: ReactNode; onClose?: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector<HTMLElement>('input, button')?.focus();
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && p.onClose?.();
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, []);
+  return (
+    <div className="modal-bg" role="presentation" onClick={(e) => e.target === e.currentTarget && p.onClose?.()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-label={p.title} ref={ref}>
+        <h2>{p.title}</h2>
+        {p.children}
+      </div>
+    </div>
+  );
+}
+
+export function PinPad(p: { title: string; note?: string; onDone: (pin: string | null) => void; min?: number }) {
+  const [pin, setPin] = useState('');
+  const min = p.min ?? 4;
+  const press = (d: string) => setPin((x) => (x.length < 6 ? x + d : x));
+  return (
+    <Modal title={p.title} onClose={() => p.onDone(null)}>
+      {p.note && <p className="muted">{p.note}</p>}
+      <div className="pin-dots" aria-live="polite" aria-label={`${pin.length} digits entered`}>
+        {Array.from({ length: 6 }, (_, i) => <span key={i} className={i < pin.length ? 'on' : ''} />)}
+      </div>
+      <div className="pinpad">
+        {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => <button key={d} type="button" onClick={() => press(d)}>{d}</button>)}
+        <button type="button" onClick={() => setPin((x) => x.slice(0, -1))} aria-label="Delete">⌫</button>
+        <button type="button" onClick={() => press('0')}>0</button>
+        <button type="button" className="ok" disabled={pin.length < min} onClick={() => p.onDone(pin)} aria-label="OK">✓</button>
+      </div>
+      <Button kind="ghost" onClick={() => p.onDone(null)}>Cancel</Button>
+    </Modal>
+  );
+}
+
+export function Field(p: { label: string; children: ReactNode }) {
+  return (
+    <label className="field">
+      <span>{p.label}</span>
+      {p.children}
+    </label>
+  );
+}
+
+export function ErrorText({ error }: { error: unknown }) {
+  if (!error) return null;
+  const msg = error instanceof Error ? error.message : String(error);
+  return <p className="error" role="alert">{msg}</p>;
+}
+
+/** Rupees text input → paise (no floats). */
+export function toPaise(s: string): number | null {
+  const m = /^\s*(\d{1,9})(?:\.(\d{1,2}))?\s*$/.exec(s);
+  if (!m) return null;
+  return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0') || 0);
+}
+
+export function qtyText(milli: number, unit: string) {
+  if (unit === 'pcs') return `${milli / 1000}`;
+  if (unit === 'kg') return milli < 1000 ? `${milli} g` : `${milli / 1000} kg`;
+  return milli < 1000 ? `${milli} ml` : `${milli / 1000} L`;
+}
+
+export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
+  const [state, set] = useState<{ data?: T; error?: unknown; loading: boolean }>({ loading: true });
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let live = true;
+    set((s) => ({ ...s, loading: true }));
+    fn().then(
+      (data) => live && set({ data, loading: false }),
+      (error) => live && set({ error, loading: false }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [...deps, n]);
+  return { ...state, reload: () => setN((x) => x + 1) };
+}
