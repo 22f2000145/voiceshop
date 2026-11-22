@@ -8,9 +8,12 @@ import { uuidv7 } from './lib/crypto';
 import { AppError } from './lib/errors';
 import authRoutes from './routes/auth';
 import billingRoutes from './routes/billing';
-import catalogueRoutes from './routes/catalogue';
+import customerRoutes from './routes/customers';
+import expenseRoutes from './routes/expenses';
+import itemRoutes from './routes/items';
 import reportRoutes from './routes/reports';
 import shopRoutes from './routes/shops';
+import stockRoutes from './routes/stock';
 import whatsappRoutes from './routes/whatsapp';
 
 declare module 'fastify' {
@@ -128,8 +131,11 @@ export async function buildApp(svc: Services): Promise<FastifyInstance> {
       v1.get('/health', async () => ({ ok: true }));
       await v1.register(async (r) => authRoutes(r, svc));
       await v1.register(async (r) => shopRoutes(r, svc));
-      await v1.register(async (r) => catalogueRoutes(r, svc));
+      await v1.register(async (r) => itemRoutes(r, svc));
+      await v1.register(async (r) => customerRoutes(r, svc));
       await v1.register(async (r) => billingRoutes(r, svc));
+      await v1.register(async (r) => stockRoutes(r, svc));
+      await v1.register(async (r) => expenseRoutes(r, svc));
       await v1.register(async (r) => reportRoutes(r, svc));
       await v1.register(async (r) => whatsappRoutes(r, svc));
     },

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, newId } from '../api';
 import type { Me } from '../App';
 import { Button, ErrorText, Field, Modal, rs, toPaise, useAsync, WhatsAppButton } from '../ui';
-import type { Customer } from './Billing';
+import type { Customer } from '../types';
 
 type FullCustomer = Customer & { area: string | null; phone?: string | null; anonymised: boolean };
 

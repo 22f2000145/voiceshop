@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api, newId } from '../api';
 import type { Me } from '../App';
 import { Button, ErrorText, Field, Modal, qtyText, rs, toPaise, useAsync } from '../ui';
-import type { Item } from './Billing';
+import type { Item } from '../types';
 
 export default function Items({ me }: { me: Me }) {
   const perms = me.current_shop!.permissions;

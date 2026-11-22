@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, logout, refreshAccess, requestOtp, setLoggedOutHandler, setOwnerPinPrompt, setShopId, verifyOtp } from './api';
 import { schemas } from '@voiceshop/core';
 import { Button, ErrorText, Field, PinPad } from './ui';
-import Billing from './screens/Billing';
+import Billing from './screens/billing/Billing';
 import Items from './screens/Items';
 import Khata from './screens/Khata';
 import Stock from './screens/Stock';

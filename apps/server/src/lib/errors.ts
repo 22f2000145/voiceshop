@@ -19,3 +19,8 @@ export const E = {
   bad: (code: string, msg: string, extra?: Record<string, unknown>) => new AppError(400, code, msg, extra),
   rate: (retryAfterS: number) => new AppError(429, 'RATE_LIMITED', 'Too many attempts. Please wait and try again.', { retry_after_s: retryAfterS }, true),
 };
+
+/** True when a Postgres unique index (by name) rejected the write. */
+export function isUniqueViolation(e: unknown, index: string) {
+  return typeof e === 'object' && e !== null && (e as any).code === '23505' && String((e as any).constraint) === index;
+}

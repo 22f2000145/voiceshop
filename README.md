@@ -1,66 +1,72 @@
-# VoiceShop: web edition (phase 1)
+# VoiceShop
 
-Voice-first billing, khata and stock for small Indian shops. This is the **web application** built from
-`VoiceShop_Complete_Spec.md` (put a copy at `spec/VoiceShop_Complete_Spec.md`); the Android app comes next and will reuse `packages/core` unchanged.
+Voice-first billing, khata (udhaar) and stock for small Indian kirana shops. The shopkeeper says
+*"do kilo atta, half litre doodh, teen maggi … done"* in Hindi, English or Hinglish, and the bill is made.
 
-```
-packages/core     parser (Hindi/English/Hinglish), money & bill maths, units, permissions, zod schemas: shared by web + server
-apps/server       Fastify API, PostgreSQL schema with row-level security, auth, jobs, 106 endpoint/security tests
-apps/web          React + Vite PWA-style web app, browser speech recognition, owner-PIN approvals
-spec/voice-corpus parser test corpus (Appendix A format) and test catalogue
-```
+This repository is the **web edition** (phase 1). The Android app comes next and will reuse `packages/core` unchanged.
 
-## Run it locally
+## Run it on your computer
+
+Needs Node.js 24 (same as CI) and Chrome (for voice).
 
 ```bash
 npm install
-(cd node_modules/@embedded-postgres/linux-x64 && node scripts/hydrate-symlinks.js)   # once, restores Postgres lib links
+(cd node_modules/@embedded-postgres/linux-x64 && node scripts/hydrate-symlinks.js)   # once, after install
 
-npm run db:start        # terminal 1: local PostgreSQL 17 on 127.0.0.1:54329, creates roles, migrates, writes apps/server/.env
-npm run dev:server      # terminal 2: API on 127.0.0.1:8080 (OTP codes are printed to this console in development)
-npm run dev:web         # terminal 3: open http://localhost:5173 in Chrome (needed for voice)
+npm run db:start     # terminal 1: local PostgreSQL, creates apps/server/.env, runs migrations
+npm run dev:server   # terminal 2: API on http://127.0.0.1:8080. Login OTPs are printed here
+npm run dev:web      # terminal 3: open http://localhost:5173
 ```
 
-Tests: `npm test` (each run spins up its own throwaway Postgres). Typecheck: `npm run typecheck`.
+Always open `localhost:5173` (not `127.0.0.1`). A different address counts as a new device and has to be approved.
 
-Production-like single process: `npm run build -w @voiceshop/web`, then run the server with
-`STATIC_DIR=apps/web/dist PUBLIC_ORIGIN=https://your.domain NODE_ENV=production`.
-
-## What is built (spec phase P1, adapted to web)
-
-Onboarding (OTP, PIN, start empty / example shop) · catalogue with aliases, pack units, price history, archive ·
-voice + typed billing (one-sentence multi-item, amount-based, sawa/saadhe/paune/pav/dedh/dhai, bora/peti/dozen),
-ambiguity cards with alias learning, hold/resume up to 5 bills, undo, draft survives reload · cash with change,
-UPI QR (exact amount) with manual "received" confirmation, card, udhaar with credit-limit check ·
-returns (credit notes, proportional refunds), voids (reason + owner PIN) · khata ledger, payments, WhatsApp statement ·
-stock in with weighted average cost, damage/expiry/theft/self-use/count adjustments, negative stock flagged,
-daily stock update groups · expenses · reports (sales, profit estimate, payment split, top items, by hour/day,
-udhaar, staff voids/returns) · staff and managers with the spec 3.2 permission matrix · device management ·
-hash-chained audit log · CSV export · customer erase · account deletion with a waiting period.
-
-## Security design (summary)
-
-| Area | What is done |
+| Command | Does |
 |---|---|
-| Tenant isolation | Every shop table has `FORCE ROW LEVEL SECURITY`; API connects as `vs_app` (not owner, no BYPASSRLS); shop id comes only from the signed token; tests try cross-shop reads/writes on every table |
-| Auth | 6-digit OTP (hashed, 5 min, 5 tries, 30 s resend, 5/hour/number in DB, per-IP limits, same answer for any number); Ed25519 JWT access tokens (15 min, in memory only); rotating refresh token in `httpOnly; SameSite=Strict; Path=/v1/auth` cookie with reuse detection that kills the whole session family |
-| CSRF | API uses Bearer tokens; the two cookie endpoints require a custom header and same Origin / Fetch-Metadata |
-| SIM-swap | A second device waits for approval from an existing device or a 24 h cool-off; the owner sees pending devices and can block them |
-| PIN | argon2id (Node built-in, OWASP parameters); weak PINs rejected; lockout with back-off; 10 failures on own device revoke all sessions; staff typing wrong owner PINs cannot log the owner out |
-| Risky actions | Single-use, 5-minute, device-bound owner approval token (owner PIN) for: void, UPI/GSTIN change, staff changes, export, account delete, customer erase, credit-limit override, staff discounts above limit, staff returns and stock adjustments. Staff can never void, change prices or see cost |
-| Money integrity | Integer paise; server recomputes every total with the same `packages/core` code; DB checks `total = subtotal − discount + round_off` and Σ lines = subtotal at commit; bills, lines, ledger, stock movements, expenses and audit log are append-only (triggers + no UPDATE/DELETE grants); payments only move forward in status |
-| Idempotency | Every write that moves money or stock takes a `client_id`; retries return the stored result; a different body, or a different user, gets 409 |
-| Personal data | Phone numbers encrypted with AES-256-GCM (per-shop HKDF keys) and looked up by keyed HMAC (per shop, so customers cannot be linked across shops); masked for staff; never logged |
-| Web hardening | Strict CSP (no inline script/style, no eval), frame-ancestors none, nosniff, no-referrer, `Permissions-Policy` mic only, `Cache-Control: no-store` on API, 256 KB body limit, strict schemas (unknown fields rejected), parameterised SQL only, CSV formula-injection escaping, no stack traces in errors |
-| Supply chain | Exact version pins, lockfile, `npm audit` clean, CI audit gate |
+| `npm test` | All tests (core + server; each run starts its own throwaway database) |
+| `npm run typecheck` | TypeScript check of all three parts |
+| `npm run build -w @voiceshop/web` | Production build of the web app into `apps/web/dist` |
 
-## Not done yet / differences from the spec
+To run it on a server, see the settings in [`apps/server/.env.example`](apps/server/.env.example) and [docs/security.md](docs/security.md#before-going-live).
 
-- **Web, not offline-first.** The browser talks to the server directly; there is no SQLite/outbox sync yet. Drafts
-  and held bills live in `localStorage` (item names and quantities only, no tokens). The sync protocol (spec 8) arrives with the Android app.
-- **Voice** uses the browser's Web Speech API. In Chrome, recognition may be processed by Google's servers. This is stated on the sign-in screen and must be in the privacy notice.
-- **SMS:** only a console provider (development) exists. Production needs a DLT-registered SMS provider adapter (`src/lib/sms.ts`). The server refuses to start in production with the console provider.
-- **Rate limits** are in-process memory. Use Redis before running more than one instance. Set `TRUST_PROXY=true` behind a load balancer.
-- **Not built:** GST invoices, suppliers, batches/expiry, printer, cash drawer, LLM fallback, WhatsApp API (all P2/P3). Categories are a text field rather than a table, and stock movements are not partitioned yet.
-- **The parser corpus (74 lines) was written by us.** It must be replaced and grown with real shop utterances before trusting the accuracy number.
-- **Before launch:** external penetration test, privacy notice and terms reviewed by a lawyer, GST rules checked by a CA, backups and restore drill on the managed Postgres.
+## What's where
+
+```
+packages/core/     Shared logic, no I/O: voice parser, money and bill maths, units, permissions, input schemas
+  src/parser.ts      sentence → commands        src/bill.ts         totals, discounts, returns
+  src/normalize.ts   Hindi/English spellings    src/permissions.ts  owner / manager / staff rules
+  test/voice-corpus/ sample shop sentences the parser is measured against
+
+apps/server/       API (Fastify + PostgreSQL)
+  src/routes/        one file per area: auth, shops, items, customers, billing, stock, expenses, reports, whatsapp
+  src/lib/           crypto, tokens, rate limits, SMS, WhatsApp message text
+  migrations/        database schema, in order (add a new file; never edit an applied one)
+
+apps/web/          React web app
+  src/screens/       Billing (own folder), Items, Khata, Stock, Reports, More
+  src/voice.ts       microphone and speech        src/api.ts   API calls and login tokens
+
+docs/              architecture.md · voice.md · security.md
+```
+
+Start with [docs/architecture.md](docs/architecture.md) for how the parts fit together. To teach the voice parser a new word, see [docs/voice.md](docs/voice.md).
+
+## What it does today
+
+- **Login:** phone OTP, PIN, new-device approval, owner PIN for risky actions.
+- **Billing:** by voice or typing. Several items in one sentence, amount-based ("100 rs ka tel"), sawa/saadhe/paune/dedh/dhai, half/quarter, ml/g, peti/bora/dozen packs. List mode (say everything, then "done"). Hold up to 5 bills, undo. The draft survives a reload.
+- **Payment:** cash with change, UPI QR for the exact amount, card, udhaar with a credit limit. Returns, voids (reason + owner PIN).
+- **Khata:** customers, opening udhaar from the paper khata, payments received, edit customer, erase on request.
+- **Stock:** stock in with average cost, damage/expiry/count adjustments, low-stock alerts, pack sizes.
+- **WhatsApp (click-to-send):** bill receipt, udhaar reminder with UPI ID, payment received, owner's daily summary.
+- **Reports:** sales, estimated profit, payment split, top items, udhaar, staff voids/returns, expenses. Audit log, CSV export.
+- **Staff:** managers and staff with fixed permissions the owner can adjust.
+
+## Still to do
+
+| | |
+|---|---|
+| Next | Starter catalogue for new shops · real SMS provider for OTP (needed before any real shop can log in) |
+| Then | Hosting (AWS Mumbai) · pilot with 10–20 shops · grow the voice corpus with real shop sentences |
+| Later (phase 2+) | Android app with offline sync · GST invoices · suppliers · printer · automatic WhatsApp (Business API) |
+
+Known limits: the web app needs the internet (no offline mode until Android); the web screens have no automated tests yet; the voice corpus was written by us, not recorded in shops.

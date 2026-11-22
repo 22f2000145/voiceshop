@@ -1,39 +1,19 @@
+// Billing screen: voice / typed commands → draft bill → payment → receipt.
+// Voice text goes through the shared parser in packages/core (parseCommand → resolveQty), see docs/voice.md.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import QRCode from 'qrcode';
 import {
   computeBill, costPerBaseUnit, LIST_CANCEL, LIST_DONE, matchCustomer, matchItem, needsSanityConfirm, normalise, parseCommand, resolveQty, schemas, unitLooksMissing,
   type CatalogueEntry, type Command, type ItemPhrase,
 } from '@voiceshop/core';
-import { api, ApiError, newId } from '../api';
-import type { Me } from '../App';
-import { listen, speak, speechSupported, type Listener } from '../voice';
-import { Button, ErrorText, Field, Modal, qtyText, rs, toPaise, WhatsAppButton } from '../ui';
-
-export interface Item {
-  id: string; name: string; unit: 'pcs' | 'kg' | 'l'; price_paise: number; stock_milli: number; allow_loose_pcs: boolean;
-  aliases: Array<{ id: string; alias: string }>; units: Array<{ name: string; factor_milli: number }>; cost_paise?: number;
-  low_level_milli: number; needs_count: boolean; needs_details: boolean; version: number;
-}
-export interface Customer { id: string; name: string; nickname: string | null; balance_paise: number; credit_limit_paise: number | null; phone_masked: string | null }
-interface Line { item_id: string; name: string; unit: Item['unit']; price_paise: number; list_price_paise: number; qty_milli: number }
-interface Draft { lines: Line[]; discount_paise: number; customer_id: string | null; label?: string }
-
-const empty = (): Draft => ({ lines: [], discount_paise: 0, customer_id: null });
-const load = <T,>(k: string, d: T): T => {
-  try {
-    const v = localStorage.getItem(k);
-    return v ? (JSON.parse(v) as T) : d;
-  } catch {
-    return d;
-  }
-};
-const save = (k: string, v: unknown) => {
-  try {
-    localStorage.setItem(k, JSON.stringify(v));
-  } catch {
-    /* storage blocked */
-  }
-};
+import { api, ApiError, newId } from '../../api';
+import { Button, ErrorText, Modal, qtyText, rs } from '../../ui';
+import type { Me } from '../../App';
+import type { Customer, Item } from '../../types';
+import { listen, speak, speechSupported, type Listener } from '../../voice';
+import { empty, load, save, type Draft } from './draft';
+import { ItemSearch, QuickAdd } from './ItemSearch';
+import { PaySheet } from './PaySheet';
+import { Receipt } from './Receipt';
 
 type Pending =
   | { kind: 'confirm'; text: string; risk: 'medium' | 'high'; run: () => Promise<void> | void }
@@ -664,174 +644,4 @@ export default function Billing({ me }: { me: Me }) {
       return 0;
     }
   }
-}
-
-function ItemSearch({ items, onAdd }: { items: Item[]; onAdd: (i: Item) => void }) {
-  const [q, setQ] = useState('');
-  const hits = q.trim() ? matchItem(q, items.map((i) => ({ id: i.id, name: i.name, aliases: i.aliases.map((a) => a.alias) }))).candidates : [];
-  return (
-    <div className="search">
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Saman dhoondo" aria-label="Search items" maxLength={60} />
-      {hits.length > 0 && (
-        <div className="hits">
-          {hits.map((h) => (
-            <button key={h.id} onClick={() => { onAdd(items.find((i) => i.id === h.id)!); setQ(''); }}>{h.name}</button>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function QuickAdd({ name, onClose, onCreated }: { name: string; onClose: () => void; onCreated: (i: Item) => void }) {
-  const [n, setN] = useState(name.replace(/\b\w/g, (m) => m.toUpperCase()));
-  const [price, setPrice] = useState('');
-  const [unit, setUnit] = useState<'pcs' | 'kg' | 'l'>('pcs');
-  const [err, setErr] = useState<unknown>(null);
-  return (
-    <Modal title="Naya item" onClose={onClose}>
-      <Field label="Naam"><input value={n} maxLength={60} onChange={(e) => setN(e.target.value)} /></Field>
-      <Field label="Daam (₹ per piece / kg / litre)"><input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} /></Field>
-      <div className="seg">
-        {(['pcs', 'kg', 'l'] as const).map((u) => <button key={u} className={unit === u ? 'on' : ''} onClick={() => setUnit(u)}>{u}</button>)}
-      </div>
-      <ErrorText error={err} />
-      <Button big disabled={toPaise(price) === null || !n.trim()} onClick={async () => {
-        try {
-          const r = await api('POST', '/items', { name: n, unit, price_paise: toPaise(price), aliases: [name].filter((a) => a.length <= 40), needs_details: true });
-          onCreated(r.item);
-        } catch (e) {
-          setErr(e);
-        }
-      }}>Banao</Button>
-    </Modal>
-  );
-}
-
-function PaySheet(p: {
-  total: number; draft: Draft; customers: Customer[]; shop: any; onCustomer: (id: string | null) => void; onClose: () => void; onDone: (r: any) => void;
-}) {
-  const [mode, setMode] = useState<'cash' | 'upi' | 'card' | 'credit'>('cash');
-  const [tendered, setTendered] = useState('');
-  const [qr, setQr] = useState<string | null>(null);
-  const [err, setErr] = useState<unknown>(null);
-  const [busy, setBusy] = useState(false);
-  const [limitHit, setLimitHit] = useState<any>(null);
-  const clientId = useRef(newId());
-  useEffect(() => {
-    const h = (e: Event) => {
-      const d = (e as CustomEvent).detail;
-      setMode(d.mode);
-      if (d.tendered) setTendered(String(d.tendered / 100));
-    };
-    window.addEventListener('vs-pay', h);
-    return () => window.removeEventListener('vs-pay', h);
-  }, []);
-  useEffect(() => {
-    if (mode !== 'upi' || !p.shop?.upi_vpa) return setQr(null);
-    if (!/^[A-Za-z0-9._-]{2,}@[A-Za-z0-9.-]{2,}$/.test(p.shop.upi_vpa)) return setQr(null);
-    const q = new URLSearchParams({ pa: p.shop.upi_vpa, pn: String(p.shop.name).slice(0, 40), am: (p.total / 100).toFixed(2), cu: 'INR' });
-    QRCode.toDataURL(`upi://pay?${q.toString()}`, { margin: 1, width: 240 }).then(setQr, () => setQr(null));
-  }, [mode, p.total, p.shop]);
-
-  const tenderPaise = toPaise(tendered);
-  const submit = async (override = false) => {
-    setErr(null);
-    setBusy(true);
-    try {
-      const body: any = {
-        client_id: clientId.current,
-        customer_id: p.draft.customer_id,
-        lines: p.draft.lines.map((l) => ({ item_id: l.item_id, qty_milli: l.qty_milli, ...(l.price_paise !== l.list_price_paise ? { unit_price_paise: l.price_paise } : {}) })),
-        ...(p.draft.discount_paise ? { discount_paise: p.draft.discount_paise } : {}),
-        payments: [{ mode, amount_paise: p.total, ...(mode === 'cash' && tenderPaise && tenderPaise >= p.total ? { tendered_paise: tenderPaise } : {}) }],
-        ...(override ? { override_credit_limit: true } : {}),
-      };
-      const r = await api('POST', '/bills', body);
-      if (mode === 'upi') {
-        const pay = r.bill.payments[0];
-        r.upi_payment_id = pay.id;
-      }
-      p.onDone(r);
-    } catch (e) {
-      if (e instanceof ApiError && e.code === 'CREDIT_LIMIT') setLimitHit(e.data);
-      else setErr(e);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal title={`Payment ${rs(p.total)}`} onClose={p.onClose}>
-      <div className="seg">
-        {(['cash', 'upi', 'card', 'credit'] as const).map((m) => (
-          <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'credit' ? 'Udhaar' : m.toUpperCase()}</button>
-        ))}
-      </div>
-      {mode === 'cash' && (
-        <>
-          <Field label="Kitne diye (₹)"><input inputMode="decimal" value={tendered} onChange={(e) => setTendered(e.target.value)} /></Field>
-          {tenderPaise !== null && tenderPaise >= p.total && <p className="big-text">Wapas: {rs(tenderPaise - p.total)}</p>}
-        </>
-      )}
-      {mode === 'upi' && (
-        <>
-          {qr ? <img src={qr} alt={`UPI QR for ${rs(p.total)}`} className="qr" /> : <p className="muted">UPI ID set nahi hai (More → Dukaan).</p>}
-          {p.shop?.upi_vpa && <p className="small">To: <strong>{p.shop.upi_vpa}</strong></p>}
-          <p className="warn small">Customer ka screenshot proof nahi hai. Apne UPI app / soundbox mein paisa aaya, tabhi “Received” dabayein.</p>
-        </>
-      )}
-      {mode === 'credit' && (
-        <Field label="Customer">
-          <select value={p.draft.customer_id ?? ''} onChange={(e) => p.onCustomer(e.target.value || null)}>
-            <option value="">— chuniye —</option>
-            {p.customers.map((c) => <option key={c.id} value={c.id}>{c.name} ({rs(c.balance_paise)})</option>)}
-          </select>
-        </Field>
-      )}
-      {mode === 'credit' && p.draft.customer_id && (() => {
-        const c = p.customers.find((x) => x.id === p.draft.customer_id)!;
-        return <p>Purana {rs(c.balance_paise)} + yeh bill {rs(p.total)} = <strong>{rs(c.balance_paise + p.total)}</strong></p>;
-      })()}
-      {limitHit && (
-        <div className="warn">
-          <p>Credit limit {rs(limitHit.limit_paise)} se zyada ho jayega ({rs(limitHit.new_balance_paise)}).</p>
-          <Button kind="danger" onClick={() => void submit(true)}>Malik ke PIN se aage badho</Button>
-        </div>
-      )}
-      <ErrorText error={err} />
-      <Button big disabled={busy || (mode === 'credit' && !p.draft.customer_id)} onClick={() => void submit()}>
-        {mode === 'upi' ? 'Received ✓' : 'Bill pakka karo'}
-      </Button>
-    </Modal>
-  );
-}
-
-function Receipt({ done, shop, onNew }: { done: any; shop: any; onNew: () => void }) {
-  const b = done.bill;
-  const [upiOk, setUpiOk] = useState(false);
-  useEffect(() => {
-    if (done.upi_payment_id) api('POST', `/payments/${done.upi_payment_id}/confirm`, { status: 'confirmed' }).then(() => setUpiOk(true)).catch(() => {});
-  }, []);
-  return (
-    <div className="card receipt">
-      <h2>{shop?.name}</h2>
-      <p className="muted small">{b.invoice_no} · {new Date(b.completed_at).toLocaleString('en-IN')}</p>
-      {b.lines.map((l: any) => (
-        <div className="line" key={l.id}><span>{l.item_name} × {qtyText(l.qty_milli, l.unit)}</span><span>{rs(l.line_total_paise)}</span></div>
-      ))}
-      {b.discount_paise > 0 && <div className="line"><span>Discount</span><span>−{rs(b.discount_paise)}</span></div>}
-      {b.round_off_paise !== 0 && <div className="line"><span>Round off</span><span>{rs(b.round_off_paise)}</span></div>}
-      <div className="line total"><span>Total</span><span>{rs(b.total_paise)}</span></div>
-      {done.change_due_paise > 0 && <p className="big-text">Wapas dena: {rs(done.change_due_paise)}</p>}
-      {done.customer_balance_paise !== undefined && <p>Udhaar ab: {rs(done.customer_balance_paise)}</p>}
-      {done.upi_payment_id && <p className="small">{upiOk ? 'UPI received ✓' : 'UPI…'}</p>}
-      {shop?.bill_footer && <p className="muted small center">{shop.bill_footer}</p>}
-      <div className="row no-print">
-        <WhatsAppButton path={`/whatsapp/bills/${b.id}`} label="WhatsApp raseed" />
-        <Button kind="ghost" onClick={() => window.print()}>Print / PDF</Button>
-        <Button onClick={onNew}>Naya bill</Button>
-      </div>
-    </div>
-  );
 }

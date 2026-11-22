@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { costPerBaseUnit, matchCustomer, matchItem, parseCommand, resolveQty, type Command, type ItemPhrase } from '../src';
 
-const dir = join(__dirname, '../../../spec/voice-corpus');
+const dir = join(__dirname, 'voice-corpus');
 const cat = JSON.parse(readFileSync(join(dir, 'catalogue.json'), 'utf8'));
 const items: any[] = cat.items;
 const customers: any[] = cat.customers;
