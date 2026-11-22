@@ -89,6 +89,14 @@ export function needsSanityConfirm(opts: { qty_milli?: number; billPaise?: numbe
   return false;
 }
 
+/**
+ * "500 doodh" with no unit on a loose (kg / litre) item almost always means 500 ml / 500 g, not 500 L.
+ * Billing should ask instead of silently adding 500 L.
+ */
+export function unitLooksMissing(qty: QtySpec, item: { unit: string }): boolean {
+  return qty.unit === undefined && qty.amountPaise === undefined && (item.unit === 'kg' || item.unit === 'l') && (qty.milli ?? 0) >= 50_000;
+}
+
 /** "300 ki peti" → cost per base unit (per piece / per kg / per litre) in paise. */
 export function costPerBaseUnit(pricePaise: number, unit: QtySpec['unit'], item: ResolvableItem): QtyResult & { cost_paise?: number } {
   const one = resolveQty({ milli: 1000, ...(unit ? { unit } : {}) }, { ...item, allow_loose_pcs: true });

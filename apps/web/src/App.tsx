@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, logout, refreshAccess, requestOtp, setLoggedOutHandler, setOwnerPinPrompt, setShopId, verifyOtp } from './api';
+import { schemas } from '@voiceshop/core';
 import { Button, ErrorText, Field, PinPad } from './ui';
 import Billing from './screens/Billing';
 import Items from './screens/Items';
@@ -101,6 +102,7 @@ export default function App() {
         <div className="card center">
           <h2>Naya device</h2>
           <p>Is phone ko aapke purane phone se approve karna hoga, ya {pendingInfo ? new Date(pendingInfo).toLocaleString('en-IN') : '24 ghante'} tak rukna hoga.</p>
+          <p>Approve kaise karein: jis phone ya browser mein aap pehle se login hain, wahan <strong>More → Devices</strong> kholein, is device ke aage <strong>Approve</strong> dabayein aur apna PIN daalein. Phir yahan "Phir se check karein" dabayein.</p>
           <p className="muted">Agar yeh aap nahi hain, purane phone par is device ko block karein.</p>
           <Button onClick={() => void boot()}>Phir se check karein</Button>
         </div>
@@ -224,7 +226,11 @@ function SetPin({ onDone }: { onDone: () => void }) {
         note="Yeh PIN app kholne aur zaroori kaam (void, UPI badalna) ke liye hai. 1234 jaise aasaan PIN nahi chalenge."
         onDone={async (p) => {
           if (!p) return;
-          if (!first) return setFirst(p);
+          if (!first) {
+            if (schemas.isWeakPin(p)) return setErr(new Error('Yeh PIN bahut aasaan hai (jaise 1234, 1111, 2580). Koi aur PIN chuno.'));
+            setErr(null);
+            return setFirst(p);
+          }
           if (p !== first) {
             setErr(new Error('Dono PIN alag hain.'));
             return setFirst(null);

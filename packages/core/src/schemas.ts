@@ -153,6 +153,8 @@ export const CustomerCreate = z.strictObject({
   phone: phone.optional().nullable(),
   area: optText(60),
   credit_limit_paise: paise.optional().nullable(),
+  /** udhaar already owed, carried over from the paper khata (needs customer.edit) */
+  opening_balance_paise: positivePaise.optional(),
 });
 export const CustomerUpdate = z.strictObject({
   name: text(1, 60).optional(),
@@ -203,6 +205,9 @@ export const KhataPayment = z.strictObject({
   mode: z.enum(['cash', 'upi', 'card']),
   note: optText(120),
 });
+
+/** Opening udhaar from the paper khata for a customer who already exists. Once per customer. */
+export const KhataOpening = z.strictObject({ client_id: uuid, amount_paise: positivePaise, note: optText(120) });
 
 export const KhataAdjust = z.strictObject({ client_id: uuid, amount_paise: positivePaise, note: text(1, 120) });
 

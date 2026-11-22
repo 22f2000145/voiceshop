@@ -42,6 +42,7 @@ function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; o
   const [aliases, setAliases] = useState('');
   const [stock, setStock] = useState('');
   const [low, setLow] = useState(item ? String(item.low_level_milli / 1000) : '');
+  const [packs, setPacks] = useState<PackRow[]>(() => (item?.units ?? []).map((u) => ({ name: u.name as PackName, qty: String(u.factor_milli / 1000) })));
   const [err, setErr] = useState<unknown>(null);
   const canPrice = !item || perms.includes('item.price');
   const canCost = perms.includes('cost.view');
@@ -53,12 +54,14 @@ function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; o
       const c = cost ? toPaise(cost) : null;
       const lowMilli = low ? Math.round(Number(low) * 1000) : 0;
       if (!Number.isFinite(lowMilli) || lowMilli < 0) throw new Error('Low level sahi daalein.');
+      const units = packsToUnits(packs, unit);
       if (!item) {
         const st = stock ? Math.round(Number(stock) * 1000) : 0;
         await api('POST', '/items', {
           name, unit, price_paise: p, low_level_milli: lowMilli,
           ...(canCost && c !== null ? { cost_paise: c } : {}),
           ...(st > 0 ? { opening_stock_milli: st } : {}),
+          ...(units.length ? { units } : {}),
           aliases: aliases.split(',').map((a) => a.trim()).filter(Boolean).slice(0, 20),
         });
       } else {
@@ -67,6 +70,7 @@ function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; o
           ...(canPrice && p !== item.price_paise ? { price_paise: p } : {}),
           ...(canCost && cost !== '' && c !== item.cost_paise ? { cost_paise: c } : {}),
           needs_details: false,
+          ...(sameUnits(units, item.units) ? {} : { units }),
         });
         for (const a of aliases.split(',').map((x) => x.trim()).filter(Boolean)) await api('POST', `/items/${item.id}/aliases`, { alias: a });
       }
@@ -87,6 +91,7 @@ function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; o
       {canCost && <Field label={`Kharid daam ₹ / ${unit}`}><input inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} /></Field>}
       {!item && <Field label={`Abhi stock (${unit})`}><input inputMode="decimal" value={stock} onChange={(e) => setStock(e.target.value)} /></Field>}
       <Field label={`Kam stock alert (${unit})`}><input inputMode="decimal" value={low} onChange={(e) => setLow(e.target.value)} /></Field>
+      {(!item || perms.includes('item.edit')) && <PackSizes unit={unit} rows={packs} onChange={setPacks} />}
       <Field label="Aur naam (comma se), jaise: namak, salt"><input value={aliases} maxLength={300} onChange={(e) => setAliases(e.target.value)} /></Field>
       {item && <p className="muted small">Naam: {item.aliases.map((a) => a.alias).join(', ')}</p>}
       <ErrorText error={err} />
@@ -98,6 +103,54 @@ function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; o
       </div>
       {item && perms.includes('stock.in') && <StockInline item={item} onDone={onSaved} />}
     </Modal>
+  );
+}
+
+const PACK_NAMES = ['peti', 'box', 'bora', 'dozen', 'packet', 'carton', 'dabba'] as const;
+type PackName = (typeof PACK_NAMES)[number];
+type PackRow = { name: PackName; qty: string };
+
+/** Pack rows → API units; throws a shopkeeper-readable error on bad input. */
+export function packsToUnits(rows: PackRow[], unit: Item['unit']) {
+  const seen = new Set<string>();
+  return rows.map((r) => {
+    const n = Number(r.qty);
+    const milli = Math.round(n * 1000);
+    if (!r.qty.trim() || !Number.isFinite(n) || milli <= 0) throw new Error(`${r.name}: kitne ${unit} hain, sahi daalein.`);
+    if (unit === 'pcs' && milli % 1000 !== 0) throw new Error(`${r.name}: pura number daalein (jaise 24).`);
+    if (seen.has(r.name)) throw new Error(`${r.name} do baar likha hai.`);
+    seen.add(r.name);
+    return { name: r.name, factor_milli: milli };
+  });
+}
+
+function sameUnits(a: Array<{ name: string; factor_milli: number }>, b: Array<{ name: string; factor_milli: number }>) {
+  const k = (x: typeof a) => x.map((u) => `${u.name}:${u.factor_milli}`).sort().join(',');
+  return k(a) === k(b);
+}
+
+function PackSizes({ unit, rows, onChange }: { unit: Item['unit']; rows: PackRow[]; onChange: (r: PackRow[]) => void }) {
+  const set = (i: number, r: Partial<PackRow>) => onChange(rows.map((x, j) => (j === i ? { ...x, ...r } : x)));
+  const next = PACK_NAMES.find((n) => !rows.some((r) => r.name === n));
+  return (
+    <div className="subcard">
+      <p className="small"><strong>Peti / box</strong>: ek peti mein kitne {unit}? Phir bill mein "2 peti" bol sakte hain.</p>
+      {rows.map((r, i) => (
+        <div key={i} className="pack-row">
+          <span>1</span>
+          <select value={r.name} aria-label="Pack name" onChange={(e) => set(i, { name: e.target.value as PackName, ...(e.target.value === 'dozen' && !r.qty ? { qty: '12' } : {}) })}>
+            {PACK_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+          <span>=</span>
+          <input inputMode="decimal" value={r.qty} placeholder="24" aria-label={`${r.name} mein kitne ${unit}`} onChange={(e) => set(i, { qty: e.target.value })} />
+          <span>{unit}</span>
+          <button type="button" className="btn ghost" aria-label={`${r.name} hatao`} onClick={() => onChange(rows.filter((_, j) => j !== i))}>✕</button>
+        </div>
+      ))}
+      {next && rows.length < 10 && (
+        <Button kind="ghost" onClick={() => onChange([...rows, { name: next, qty: next === 'dozen' ? '12' : '' }])}>+ Peti / box</Button>
+      )}
+    </div>
   );
 }
 

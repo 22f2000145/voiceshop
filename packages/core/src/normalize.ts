@@ -68,7 +68,10 @@ const PHRASES: Array<[RegExp, string]> = [
   [/\bkilo\s*gram\b|\bkilogram\b|\bkg\b|\bkeji\b|\bkg\.\b|\bkilo\b|\bkgs\b/g, ' kg '],
   [/\bgram\b|\bgrams\b|\bgm\b|\bgms\b|\bgraam\b/g, ' g '],
   [/\blitre\b|\bliter\b|\bltr\b|\blitar\b|\bleetar\b|\bl\b/g, ' l '],
-  [/\bml\b|\bmili\s*litre\b|\bmilliliter\b|\bmillilitre\b|\bem\s*el\b/g, ' ml '],
+  // ml: English, plus how Hindi speech-to-text writes it (एमएल → "emael", एम एल → "m l", मिलीलीटर → "mileeleetar")
+  [/\bml\b|\bm\s+l\b|\bem\s*a?e?\s*l\b|\bmil+[ie]*\s*l[ie]*t(?:a|e)?r(?:e|a)?\b|\bmilliliter\b|\bmillilitre\b/g, ' ml '],
+  // "मिली लीटर" as two words: the litre word was already turned into "l" above
+  [/\bmil+[ie]*\s+l\b/g, ' ml '],
   [/\bpiece\b|\bpieces\b|\bpcs\b|\bpc\b|\bpis\b|\bpees\b|\bnag\b|\bpeace\b/g, ' pcs '],
   [/\bphone\s*pe\b|\bgoogle\s*pay\b|\bg\s*pay\b|\bpay\s*tm\b|\byupiai\b|\byupi\b|\bu\s*p\s*i\b/g, ' upi '],
   [/\bkaish\b|\bkesh\b|\bnakad\b|\bnaqad\b/g, ' cash '],
@@ -88,11 +91,24 @@ export function normalise(raw: string): string {
   // squash Latin spellings of Devanagari-derived unit words before phrase rules
   s = s.split(/\s+/).map(latinSpelling).join(' ');
   for (const [re, rep] of PHRASES) s = s.replace(re, rep);
+  // English "one and half kg" → "saadhe one", before "and" splits items. Not Hindi "do aur aadha": that is
+  // usually two items ("maggi do aur aadha kilo chini"); Hindi speakers say "dhai" / "saadhe do" for 2.5.
+  s = s.replace(/\b([a-z0-9]+)\s+(?:and|n)\s+(?:a\s+)?half\b/g, (m, n: string) => (isCountWord(n) ? `saadhe ${n}` : m));
   return s.replace(/[^a-z0-9., ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+const COUNT_WORDS = new Set([
+  'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten',
+  'ek', 'do', 'teen', 'tin', 'char', 'chaar', 'paanch', 'panch', 'chhe', 'che', 'saat', 'sat', 'aath', 'ath', 'nau', 'das',
+]);
+function isCountWord(t: string): boolean {
+  return /^\d+$/.test(t) || COUNT_WORDS.has(t);
 }
 
 const SPELLINGS: Record<string, string> = {
   keejee: 'kg', kejee: 'kg', kejii: 'kg', keji: 'kg', kilow: 'kg', kiloo: 'kg', keelo: 'kg', kilo: 'kg',
+  // English fractions as Hindi speech-to-text writes them: हाफ, हाफ़, क्वार्टर
+  haaph: 'half', haph: 'half', haaf: 'half', haf: 'half', haaff: 'half', kvaartar: 'quarter', kvartar: 'quarter', kwaartar: 'quarter', quater: 'quarter',
   graam: 'g', graama: 'g', leetar: 'l', leetara: 'l', litar: 'l', peesa: 'pcs',
   kampleet: 'complete', kampleeta: 'complete', kanpleet: 'complete', kampleta: 'complete',
   yoopeeaaee: 'upi', yupeeaai: 'upi', yoopeeaai: 'upi', yupiaai: 'upi', yoopiai: 'upi',

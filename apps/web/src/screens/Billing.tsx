@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
-  computeBill, costPerBaseUnit, matchCustomer, matchItem, needsSanityConfirm, parseCommand, resolveQty, schemas,
+  computeBill, costPerBaseUnit, LIST_CANCEL, LIST_DONE, matchCustomer, matchItem, needsSanityConfirm, normalise, parseCommand, resolveQty, schemas, unitLooksMissing,
   type CatalogueEntry, type Command, type ItemPhrase,
 } from '@voiceshop/core';
 import { api, ApiError, newId } from '../api';
 import type { Me } from '../App';
 import { listen, speak, speechSupported, type Listener } from '../voice';
-import { Button, ErrorText, Field, Modal, qtyText, rs, toPaise } from '../ui';
+import { Button, ErrorText, Field, Modal, qtyText, rs, toPaise, WhatsAppButton } from '../ui';
 
 export interface Item {
   id: string; name: string; unit: 'pcs' | 'kg' | 'l'; price_paise: number; stock_milli: number; allow_loose_pcs: boolean;
@@ -59,6 +59,13 @@ export default function Billing({ me }: { me: Me }) {
   const [typed, setTyped] = useState('');
   const [err, setErr] = useState<unknown>(null);
   const listener = useRef<Listener | null>(null);
+  // List mode: voice phrases wait on screen until "done" / "list done" / "likh lo", then run as one sentence,
+  // so a pause in the middle of "500 ml ... doodh" doesn't add half an item.
+  const [listMode, setListModeState] = useState(() => load<boolean>('vs.listMode', true));
+  const setListMode = (on: boolean) => { setListModeState(on); save('vs.listMode', on); };
+  const [heard, setHeardState] = useState<string[]>([]);
+  const heardRef = useRef<string[]>([]);
+  const setHeard = (h: string[]) => { heardRef.current = h; setHeardState(h); };
   const autoTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const settings = schemas.ShopSettings.parse(shopInfo?.settings ?? {});
 
@@ -140,9 +147,14 @@ export default function Billing({ me }: { me: Me }) {
             if (typeof r === 'string') say(r);
             else {
               const newLine = r.lines.find((l) => l.item_id === item.id)!;
-              if (needsSanityConfirm({ qty_milli: newLine.qty_milli })) {
+              const noUnit = unitLooksMissing(p.qty, item);
+              if (noUnit || needsSanityConfirm({ qty_milli: newLine.qty_milli })) {
                 setDraft(d);
-                setPending({ kind: 'confirm', risk: 'high', text: `${item.name} ${qtyText(newLine.qty_milli, item.unit)} — itna sahi hai?`, run: () => run(rest, r) });
+                const small = item.unit === 'kg' ? 'gram' : 'ml';
+                const hint = noUnit ? ` ${(p.qty.milli ?? 0) / 1000} ${small} chahiye to "${(p.qty.milli ?? 0) / 1000} ${small}" bolein.` : '';
+                const more = c.items.slice(pi + 1);
+                const after: Command[] = more.length ? [{ intent: 'ADD_TO_BILL', items: more }, ...rest] : rest;
+                setPending({ kind: 'confirm', risk: 'high', text: `${item.name} ${qtyText(newLine.qty_milli, item.unit)} — itna sahi hai?${hint}`, run: () => run(after, r) });
                 return;
               }
               d = r;
@@ -158,7 +170,13 @@ export default function Billing({ me }: { me: Me }) {
           if (!item || li < 0) { say(`${c.item} bill mein nahi hai.`); break; }
           const q = resolveQty(c.qty, item);
           if (!q.ok) { say(q.message); break; }
-          d = { ...d, lines: d.lines.map((l, i) => (i === li ? { ...l, qty_milli: q.qty_milli } : l)) };
+          const setTo = { ...d, lines: d.lines.map((l, i) => (i === li ? { ...l, qty_milli: q.qty_milli } : l)) };
+          if (unitLooksMissing(c.qty, item) || needsSanityConfirm({ qty_milli: q.qty_milli })) {
+            setDraft(d);
+            setPending({ kind: 'confirm', risk: 'high', text: `${item.name} ${qtyText(q.qty_milli, item.unit)} kar dein — itna sahi hai?`, run: () => run(rest, setTo) });
+            return;
+          }
+          d = setTo;
           say(`${item.name} ${qtyText(q.qty_milli, item.unit)} kar diya.`);
           break;
         }
@@ -382,19 +400,60 @@ export default function Billing({ me }: { me: Me }) {
     setDraft(d);
   };
 
-  const handleText = async (text: string) => {
+  /** Run one or more texts as a single command list (so the draft threads through all of them). */
+  const handleText = async (...texts: string[]) => {
+    texts = texts.map((t) => t.trim()).filter(Boolean);
+    if (!texts.length) return;
     setErr(null);
-    setLog((l) => [...l.slice(-30), { who: 'you', text }]);
-    const r = parseCommand(text);
+    setLog((l) => [...l.slice(-30), { who: 'you', text: texts.join(' · ') }]);
+    const cmds = texts.flatMap((t) => parseCommand(t).commands);
+    const real = cmds.filter((c) => c.intent !== 'UNKNOWN');
+    const toRun = real.length ? real : cmds.slice(0, 1);
     // While a medium-risk action is counting down, "ruko"/"cancel" stops it.
-    if (pending && r.commands[0]?.intent !== 'CONFIRM' && r.commands[0]?.intent !== 'DENY') cancelPending(true);
+    if (pending && toRun[0]?.intent !== 'CONFIRM' && toRun[0]?.intent !== 'DENY') cancelPending(true);
     try {
-      await run(r.commands);
+      await run(toRun);
     } catch (e) {
       setErr(e);
       if (e instanceof ApiError) say(e.message);
     }
   };
+
+  /** Add the waiting list (plus an optional command said with/after it) to the bill. */
+  const flushHeard = async (extra?: string) => {
+    const list = heardRef.current.join(' ');
+    setHeard([]);
+    await handleText(list, ...(extra ? [extra] : []));
+  };
+
+  const handleVoice = async (text: string) => {
+    if (!listMode || pending) return handleText(text);
+    const n = normalise(text);
+    const doneM = LIST_DONE.exec(n);
+    if (doneM) {
+      const before = n.slice(0, doneM.index).trim();
+      if (before) heardRef.current = [...heardRef.current, before];
+      if (!heardRef.current.length) return handleText(text); // nothing waiting: "done" keeps its usual meaning (= haan)
+      setLog((l) => [...l.slice(-30), { who: 'app', text: 'List jod raha hoon…' }]);
+      return flushHeard();
+    }
+    if (LIST_CANCEL.test(n) && heardRef.current.length) {
+      setHeard([]);
+      return say('List hata di. Phir se boliye.');
+    }
+    const cmds = parseCommand(text).commands;
+    const itemsOnly = cmds.every((c) => c.intent === 'ADD_TO_BILL' || c.intent === 'UNKNOWN');
+    if (itemsOnly) {
+      setHeard([...heardRef.current, text]);
+      return;
+    }
+    // A command ("total", "cash", "bas", "Sharma ji ke khaate mein"...): add what is waiting first, then do it.
+    if (heardRef.current.length) return flushHeard(text);
+    return handleText(text);
+  };
+  // The mic callback is created once; always call the latest handler so it sees the current bill.
+  const voiceRef = useRef(handleVoice);
+  voiceRef.current = handleVoice;
 
   const confirmPending = async () => {
     const p = pending;
@@ -428,13 +487,15 @@ export default function Billing({ me }: { me: Me }) {
       listener.current?.stop();
       listener.current = null;
       setListening(false);
+      setInterim('');
+      if (heardRef.current.length) void flushHeard(); // stopping the mic = list done
       return;
     }
     listener.current = listen({
       lang: settings.language === 'en' ? 'en-IN' : 'hi-IN',
       onPhrase: (t) => {
         setInterim('');
-        void handleText(t);
+        void voiceRef.current(t);
       },
       onInterim: setInterim,
       onState: setListening,
@@ -507,6 +568,27 @@ export default function Billing({ me }: { me: Me }) {
           <Button type="submit" kind="ghost">↵</Button>
         </form>
       </div>
+      {speechSupported() && (
+        <label className="list-toggle small">
+          <input type="checkbox" checked={listMode} onChange={(e) => { setListMode(e.target.checked); if (!e.target.checked && heardRef.current.length) void flushHeard(); }} />
+          Poori list bolo, phir <strong>"done"</strong> bolo
+        </label>
+      )}
+      {heard.length > 0 && (
+        <div className="heard" aria-live="polite">
+          <div className="small muted">Sun liya (abhi bill mein nahi). Aur boliye, ya "done" boliye:</div>
+          {heard.map((h, i) => (
+            <div key={i} className="heard-row">
+              <span>{h}</span>
+              <button type="button" aria-label={`${h} hatao`} onClick={() => setHeard(heard.filter((_, j) => j !== i))}>✕</button>
+            </div>
+          ))}
+          <div className="row">
+            <Button onClick={() => void flushHeard()}>✓ Done, bill mein jodo</Button>
+            <Button kind="ghost" onClick={() => setHeard([])}>Sab hatao</Button>
+          </div>
+        </div>
+      )}
       {interim && <p className="interim" aria-live="polite">{interim}</p>}
       <ErrorText error={err} />
       <div className="log" aria-live="polite">
@@ -731,11 +813,6 @@ function Receipt({ done, shop, onNew }: { done: any; shop: any; onNew: () => voi
   useEffect(() => {
     if (done.upi_payment_id) api('POST', `/payments/${done.upi_payment_id}/confirm`, { status: 'confirmed' }).then(() => setUpiOk(true)).catch(() => {});
   }, []);
-  const text = [
-    shop?.name, `Bill ${b.invoice_no}`, new Date(b.completed_at).toLocaleString('en-IN'),
-    ...b.lines.map((l: any) => `${l.item_name} ${qtyText(l.qty_milli, l.unit)} = ${rs(l.line_total_paise)}`),
-    b.discount_paise ? `Discount −${rs(b.discount_paise)}` : '', `Total ${rs(b.total_paise)}`, shop?.bill_footer ?? '',
-  ].filter(Boolean).join('\n');
   return (
     <div className="card receipt">
       <h2>{shop?.name}</h2>
@@ -751,7 +828,7 @@ function Receipt({ done, shop, onNew }: { done: any; shop: any; onNew: () => voi
       {done.upi_payment_id && <p className="small">{upiOk ? 'UPI received ✓' : 'UPI…'}</p>}
       {shop?.bill_footer && <p className="muted small center">{shop.bill_footer}</p>}
       <div className="row no-print">
-        <a className="btn ghost" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+        <WhatsAppButton path={`/whatsapp/bills/${b.id}`} label="WhatsApp raseed" />
         <Button kind="ghost" onClick={() => window.print()}>Print / PDF</Button>
         <Button onClick={onNew}>Naya bill</Button>
       </div>

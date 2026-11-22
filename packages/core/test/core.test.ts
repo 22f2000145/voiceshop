@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   access, allocate, can, computeBill, devanagariToLatin, financialYear, formatPaise, invoiceNumber, mulDivRound,
   parseCommand, permissionSet, readNumber, refundForReturn, resolveQty, roundOffToRupee, rupeesToPaise,
-  schemas, weightedAvgCost, matchItem, BillError,
+  schemas, weightedAvgCost, matchItem, BillError, unitLooksMissing, normalise, LIST_DONE, LIST_CANCEL,
 } from '../src';
 
 describe('money', () => {
@@ -153,6 +153,68 @@ describe('quantity resolution', () => {
   });
   it('caps quantity', () => {
     expect(resolveQty({ milli: 20_000_000 }, pcs)).toMatchObject({ ok: false, code: 'QTY_TOO_LARGE' });
+  });
+});
+
+describe('millilitres and grams from voice (Hindi speech-to-text writes units in Devanagari)', () => {
+  const litre = { unit: 'l' as const, price_paise: 6000, allow_loose_pcs: false, units: [] };
+  const firstItem = (t: string) => {
+    const c = parseCommand(t).commands[0] as any;
+    expect(c.intent).toBe('ADD_TO_BILL');
+    return c.items[0];
+  };
+  it.each([
+    '500 ml doodh', '500ml doodh', '500 ML doodh', '500 एमएल दूध', '500 एम एल दूध', '500 मिली दूध', '500 मिलीलीटर दूध',
+    '500 मिली लीटर दूध', 'पांच सौ एमएल दूध', 'दूध 500 मिलीलीटर', '500 m l doodh', '500 milli doodh', '500 mili doodh',
+    '500 millilitre doodh', '500 mililitar doodh',
+  ])('"%s" is 500 ml = 0.5 L, never 500 L', (t) => {
+    const p = firstItem(t);
+    expect(p.qty).toEqual({ milli: 500000, unit: 'ml' });
+    expect(resolveQty(p.qty, litre)).toEqual({ ok: true, qty_milli: 500 });
+  });
+  it('grams the same way', () => {
+    for (const t of ['250 gm cheeni', '250 ग्राम चीनी', '250 gram cheeni']) expect(firstItem(t).qty).toEqual({ milli: 250000, unit: 'g' });
+  });
+  it('"mili" is a unit only right after a number (it also means "received")', () => {
+    expect(firstItem('doodh mili').qty).toEqual({});
+    for (const t of ['emami tel', 'milind']) expect(firstItem(t).qty).toEqual({});
+  });
+  it('several items in one sentence keep their own units', () => {
+    const c = parseCommand('2 kg aata 500 एमएल तेल').commands[0] as any;
+    expect(c.items.map((i: any) => i.qty)).toEqual([{ milli: 2000, unit: 'kg' }, { milli: 500000, unit: 'ml' }]);
+  });
+  it('a big bare number on a loose item asks first ("500 doodh" is probably 500 ml)', () => {
+    expect(unitLooksMissing({ milli: 500000 }, litre)).toBe(true);
+    expect(unitLooksMissing({ milli: 250000 }, { unit: 'kg' })).toBe(true);
+    expect(unitLooksMissing({ milli: 2000 }, litre)).toBe(false);
+    expect(unitLooksMissing({ milli: 500000, unit: 'ml' }, litre)).toBe(false);
+    expect(unitLooksMissing({ milli: 500000 }, { unit: 'pcs' })).toBe(false);
+    expect(unitLooksMissing({ amountPaise: 50000 }, litre)).toBe(false);
+  });
+});
+
+describe('half / quarter and "N and half"', () => {
+  const q = (t: string) => (parseCommand(t).commands[0] as any).items.map((i: any) => i.qty);
+  it.each([
+    ['half liter doodh', { milli: 500, unit: 'l' }], ['हाफ लीटर दूध', { milli: 500, unit: 'l' }], ['हाफ़ लीटर दूध', { milli: 500, unit: 'l' }],
+    ['हाफ किलो चीनी', { milli: 500, unit: 'kg' }], ['क्वार्टर किलो चीनी', { milli: 250, unit: 'kg' }], ['आधा लीटर दूध', { milli: 500, unit: 'l' }],
+    ['one and half kg aata', { milli: 1500, unit: 'kg' }], ['two and a half litre tel', { milli: 2500, unit: 'l' }], ['2 and half kg aata', { milli: 2500, unit: 'kg' }],
+  ])('%s', (t, want) => expect(q(t)[0]).toEqual(want));
+  it('Hindi "do aur aadha" stays two items', () => {
+    expect(q('maggi do aur aadha kilo chini')).toEqual([{ milli: 2000 }, { milli: 500, unit: 'kg' }]);
+  });
+});
+
+describe('spoken list end / cancel words', () => {
+  const done = (t: string) => LIST_DONE.test(normalise(t));
+  it('recognises "done" words in English and Devanagari, at the end of a phrase', () => {
+    for (const t of ['done', 'Done.', 'डन', 'list done', 'लिस्ट डन', 'लिस्ट हो गई', 'लिख लो', 'ऐड करो', 'ऐड कर दो', '2 maggi done']) expect(done(t), t).toBe(true);
+    for (const t of ['dhaniya', 'danish', 'ek dabba', 'done maggi', 'bas', 'ho gaya']) expect(done(t), t).toBe(false);
+  });
+  it('cancel words are whole-phrase only', () => {
+    expect(LIST_CANCEL.test(normalise('galat'))).toBe(true);
+    expect(LIST_CANCEL.test(normalise('cancel'))).toBe(true);
+    expect(LIST_CANCEL.test(normalise('galat maggi'))).toBe(false);
   });
 });
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatPaise } from '@voiceshop/core';
+import { api } from './api';
 
 export const rs = formatPaise;
 
@@ -32,7 +33,21 @@ export function Modal(p: { title: string; children: ReactNode; onClose?: () => v
 export function PinPad(p: { title: string; note?: string; onDone: (pin: string | null) => void; min?: number }) {
   const [pin, setPin] = useState('');
   const min = p.min ?? 4;
-  const press = (d: string) => setPin((x) => (x.length < 6 ? x + d : x));
+  const max = 6;
+  const press = (d: string) => setPin((x) => (x.length < max ? x + d : x));
+  // physical keyboard: digits, Backspace, Enter (the pad has no text input to type into)
+  const pinRef = useRef(pin);
+  pinRef.current = pin;
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); press(e.key); }
+      else if (e.key === 'Backspace') { e.preventDefault(); setPin((x) => x.slice(0, -1)); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (pinRef.current.length >= min) p.onDone(pinRef.current); }
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [min, p.onDone]);
   return (
     <Modal title={p.title} onClose={() => p.onDone(null)}>
       {p.note && <p className="muted">{p.note}</p>}
@@ -61,7 +76,10 @@ export function Field(p: { label: string; children: ReactNode }) {
 
 export function ErrorText({ error }: { error: unknown }) {
   if (!error) return null;
-  const msg = error instanceof Error ? error.message : String(error);
+  let msg = error instanceof Error ? error.message : String(error);
+  // validation errors: show what was wrong, not just "Some details are not valid."
+  const issues = (error as { data?: { issues?: Array<{ message: string }> } }).data?.issues;
+  if (Array.isArray(issues) && issues.length) msg = [...new Set(issues.map((i) => i.message))].join('. ');
   return <p className="error" role="alert">{msg}</p>;
 }
 
@@ -93,4 +111,21 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
     };
   }, [...deps, n]);
   return { ...state, reload: () => setN((x) => x + 1) };
+}
+
+/**
+ * Opens WhatsApp with a message the server wrote, straight to the customer's chat when they have a number.
+ * The shopkeeper still presses Send in WhatsApp. `refresh` re-fetches when e.g. the balance changes.
+ */
+export function WhatsAppButton(p: { path: string; label: string; refresh?: unknown; kind?: 'primary' | 'ghost' }) {
+  const link = useAsync(() => api<{ url: string; has_phone: boolean; to_masked: string | null }>('GET', p.path), [p.path, p.refresh]);
+  if (link.error) return null; // no permission / nothing due: just don't offer it
+  const d = link.data;
+  return (
+    <a className={`btn ${p.kind ?? 'ghost'} ${d && !link.loading ? '' : 'disabled'}`} href={d?.url ?? '#'} target="_blank" rel="noopener noreferrer"
+      aria-disabled={!d || link.loading} onClick={(e) => (!d || link.loading) && e.preventDefault()}
+      title={d && !d.has_phone ? 'Number nahi hai, WhatsApp mein contact chunein' : undefined}>
+      {p.label}{d?.to_masked ? ` (${d.to_masked.slice(-4)})` : ''}
+    </a>
+  );
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import type { Me } from '../App';
-import { ErrorText, qtyText, rs, useAsync } from '../ui';
+import { ErrorText, qtyText, rs, useAsync, WhatsAppButton } from '../ui';
 
 const PERIODS: Array<[string, string]> = [['today', 'Aaj'], ['yesterday', 'Kal'], ['7d', '7 din'], ['this_month', 'Is mahine'], ['last_month', 'Pichhla mahina'], ['fy', 'Saal']];
 
@@ -18,6 +18,9 @@ export default function Reports({ me }: { me: Me }) {
         </div>
       )}
       <ErrorText error={r.error} />
+      {full && (period === 'today' || period === 'yesterday') && (
+        <WhatsAppButton path={`/whatsapp/daily-summary?period=${period}`} refresh={d} label={`${period === 'today' ? 'Aaj' : 'Kal'} ka hisaab mujhe WhatsApp karo`} />
+      )}
       {d && !full && <p className="big-text">Aaj {d.bills} bill</p>}
       {d && full && (
         <>

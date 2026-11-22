@@ -298,6 +298,55 @@ describe('customers', () => {
     expect((await as(S)('POST', `/v1/customers/${cu.id}/payments`, { client_id: uuid(), amount_paise: 100, mode: 'credit' })).statusCode).toBe(400);
   });
 
+  it('opening udhaar can be entered when the customer is created', async () => {
+    const r = await as(M)('POST', '/v1/customers', { name: 'Purane Verma ji', opening_balance_paise: 125050 });
+    expect(r.statusCode).toBe(201);
+    const cu = r.json().customer;
+    expect(cu.balance_paise).toBe(125050);
+    const led = (await as(O)('GET', `/v1/customers/${cu.id}/ledger`)).json();
+    expect(led.entries).toHaveLength(1);
+    expect(led.entries[0]).toMatchObject({ kind: 'debit', amount_paise: 125050, is_opening: true, bill_id: null, note: 'Purana baaki (paper khata)' });
+    // only once per customer
+    const again = await as(O)('POST', `/v1/customers/${cu.id}/opening`, { client_id: uuid(), amount_paise: 100 });
+    expect(again.statusCode).toBe(409);
+    expect(again.json().error.code).toBe('OPENING_EXISTS');
+    const audit = await c.su.query(`select after from audit_log where action = 'customer.create' and entity_id = $1`, [cu.id]);
+    expect(audit.rows[0].after.opening_balance_paise).toBe(125050);
+  });
+
+  it('opening udhaar for an existing customer: once, idempotent, staff cannot, validated', async () => {
+    const cu = await makeCustomer(as(O));
+    expect((await as(S)('POST', '/v1/customers', { name: 'Staff opening', opening_balance_paise: 100 })).statusCode).toBe(403);
+    expect((await as(S)('POST', `/v1/customers/${cu.id}/opening`, { client_id: uuid(), amount_paise: 100 })).statusCode).toBe(403);
+    expect((await as(O)('POST', `/v1/customers/${cu.id}/opening`, { client_id: uuid(), amount_paise: 0 })).statusCode).toBe(400);
+    expect((await as(O)('POST', `/v1/customers/${cu.id}/opening`, { client_id: uuid(), amount_paise: -5 })).statusCode).toBe(400);
+    // a payment taken before the old balance was typed in is fine
+    await as(S)('POST', `/v1/customers/${cu.id}/payments`, { client_id: uuid(), amount_paise: 20000, mode: 'cash' });
+    const body = { client_id: uuid(), amount_paise: 70000, note: 'Diwali tak ka' };
+    const r1 = await as(O)('POST', `/v1/customers/${cu.id}/opening`, body);
+    expect(r1.statusCode).toBe(201);
+    expect(r1.json()).toEqual({ old_balance_paise: -20000, new_balance_paise: 50000 });
+    expect((await as(O)('POST', `/v1/customers/${cu.id}/opening`, body)).json()).toEqual(r1.json());
+    expect((await as(M)('POST', `/v1/customers/${cu.id}/opening`, { client_id: uuid(), amount_paise: 1 })).statusCode).toBe(409);
+    const led = (await as(O)('GET', `/v1/customers/${cu.id}/ledger`)).json();
+    expect(led.customer.balance_paise).toBe(50000);
+    expect(led.entries.filter((e: any) => e.is_opening)).toHaveLength(1);
+    expect(led.entries.find((e: any) => e.is_opening).note).toBe('Diwali tak ka');
+    // other shops cannot see or touch it
+    expect((await as(X)('POST', `/v1/customers/${cu.id}/opening`, { client_id: uuid(), amount_paise: 1 })).statusCode).toBe(404);
+  });
+
+  it('database refuses a second opening entry or an opening credit even without the API', async () => {
+    const cu = await makeCustomer(as(O));
+    await as(O)('POST', `/v1/customers/${cu.id}/opening`, { client_id: uuid(), amount_paise: 500 });
+    const row = (await c.su.query('select shop_id, user_id, device_id from customer_ledger where customer_id = $1', [cu.id])).rows[0];
+    const ins = (kind: string) => c.su.query(
+      `insert into customer_ledger (id, shop_id, customer_id, kind, amount_paise, is_opening, user_id, device_id) values ($1,$2,$3,$4,1,true,$5,$6)`,
+      [uuid(), row.shop_id, cu.id, kind, row.user_id, row.device_id]);
+    await expect(ins('debit')).rejects.toThrow(/customer_ledger_opening_uq/);
+    await expect(ins('credit')).rejects.toThrow(/customer_ledger_opening_plain/);
+  });
+
   it('erase: owner + PIN; personal data removed, ledger kept', async () => {
     const phone = newPhone();
     const cu = (await as(O)('POST', '/v1/customers', { name: 'Gupta aunty', phone })).json().customer;

@@ -52,6 +52,24 @@ function customerOut(svc: Services, row: any, full: boolean) {
   };
 }
 
+export const OPENING_NOTE = 'Purana baaki (paper khata)';
+
+async function insertOpening(ctx: ShopCtx, customerId: string, amount: number, note: string | null) {
+  try {
+    await ctx.db.query('savepoint opening_ins');
+    await ctx.db.query(
+      `insert into customer_ledger (id, shop_id, customer_id, kind, amount_paise, note, is_opening, user_id, device_id)
+       values ($1,$2,$3,'debit',$4,$5,true,$6,$7)`,
+      [uuidv7(), ctx.shopId, customerId, amount, note ?? OPENING_NOTE, ctx.userId, ctx.deviceId],
+    );
+    await ctx.db.query('release savepoint opening_ins');
+  } catch (e) {
+    await ctx.db.query('rollback to savepoint opening_ins');
+    if (isUniqueViolation(e, 'customer_ledger_opening_uq')) throw E.conflict('OPENING_EXISTS', 'Opening balance was already entered for this customer.');
+    throw e;
+  }
+}
+
 const AliasParam = z.strictObject({ id: z.uuid(), aliasId: z.uuid() });
 
 export default async function catalogueRoutes(app: FastifyInstance, svc: Services) {
@@ -275,6 +293,7 @@ export default async function catalogueRoutes(app: FastifyInstance, svc: Service
     return inShop(svc, req, async (ctx) => {
       await ctx.require('customer.create');
       if (body.credit_limit_paise != null && !ctx.can('customer.credit_limit')) throw E.forbidden('You cannot set credit limits.');
+      if (body.opening_balance_paise != null) await ctx.require('customer.edit');
       const id = uuidv7();
       const ph = body.phone ? customerPhoneHash(svc, ctx.shopId, body.phone) : null;
       if (ph) {
@@ -288,8 +307,11 @@ export default async function catalogueRoutes(app: FastifyInstance, svc: Service
         [id, ctx.shopId, body.name, body.nickname ?? null, body.area ?? null, ph, body.phone ? svc.cipher.encrypt(`customer:${ctx.shopId}`, body.phone) : null,
           body.phone ? body.phone.slice(-4) : null, limit],
       );
+      if (body.opening_balance_paise != null) await insertOpening(ctx, id, body.opening_balance_paise, null);
       const c = (await ctx.db.query('select * from customers where id = $1', [id])).rows[0];
-      await ctx.audit('customer.create', 'customer', id, null, { name: c.name, credit_limit_paise: limit });
+      await ctx.audit('customer.create', 'customer', id, null, {
+        name: c.name, credit_limit_paise: limit, ...(body.opening_balance_paise != null ? { opening_balance_paise: body.opening_balance_paise } : {}),
+      });
       reply.code(201);
       return { customer: customerOut(svc, c, ctx.can('customer.edit')) };
     });
@@ -335,12 +357,32 @@ export default async function catalogueRoutes(app: FastifyInstance, svc: Service
       const c = (await ctx.db.query('select * from customers where id = $1', [id])).rows[0];
       if (!c) throw E.notFound('Customer');
       const r = await ctx.db.query(
-        `select l.id, l.kind, l.amount_paise, l.bill_id, l.payment_id, l.note, l.occurred_at, b.invoice_no
+        `select l.id, l.kind, l.amount_paise, l.bill_id, l.payment_id, l.note, l.is_opening, l.occurred_at, b.invoice_no
            from customer_ledger l left join bills b on b.id = l.bill_id
           where l.customer_id = $1 order by l.occurred_at desc, l.id desc limit 500`,
         [id],
       );
       return { customer: customerOut(svc, c, false), entries: r.rows };
+    });
+  });
+
+  /** Opening udhaar from the paper khata, for a customer added before it was entered. Once per customer. */
+  app.post('/customers/:id/opening', async (req, reply) => {
+    const { id } = parse(IdParam, req.params);
+    const body = parse(schemas.KhataOpening, req.body);
+    return inShop(svc, req, async (ctx) => {
+      await ctx.require('customer.edit');
+      const out = await idempotent(ctx, body.client_id, 'khata.opening', { id, ...body }, async () => {
+        const c = (await ctx.db.query('select * from customers where id = $1 and deleted_at is null for update', [id])).rows[0];
+        if (!c) throw E.notFound('Customer');
+        if (c.anonymised_at) throw E.conflict('ANONYMISED', 'This customer was deleted.');
+        await insertOpening(ctx, id, body.amount_paise, body.note ?? null);
+        const bal = (await ctx.db.query('select balance_paise from customers where id = $1', [id])).rows[0].balance_paise;
+        await ctx.audit('khata.opening', 'customer', id, { balance_paise: c.balance_paise }, { balance_paise: bal, amount_paise: body.amount_paise });
+        return { old_balance_paise: c.balance_paise, new_balance_paise: bal };
+      });
+      reply.code(201);
+      return out;
     });
   });
 

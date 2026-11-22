@@ -75,6 +75,12 @@ export const INTENT_RISK: Record<Intent, 'none' | 'low' | 'medium' | 'high'> = {
   TOP_ITEMS: 'none', REORDER: 'none', CONFIRM: 'none', DENY: 'none', UNDO: 'medium', HELP: 'none', UNKNOWN: 'none',
 };
 
+/** Words that end a spoken list (checked at the end of a phrase, after normalise()). */
+// Hindi voice mode writes English words in Devanagari: डन → "dan", ऐड करो → "aid karo", लिस्ट हो गई → "list ho gaee".
+export const LIST_DONE = /(?:^|\s)(done|dan|list done|list dan|list ho gayi|list ho gai|list ho gaee|list ho gayee|list hogayi|list khatam|bas list|likh lo|likh do|likh lijiye|(?:add|aid|ed) kar(?:o| do)|ok list|okay list|oke list)$/;
+/** Throw away the waiting list. */
+export const LIST_CANCEL = /^(cancel|list cancel|galat|galat hai|mita do|mitao|list hatao|hatao sab|sab hatao|clear list)$/;
+
 const MAX_INPUT = 300;
 
 const UNIT_WORDS: Record<string, SpokenUnit> = {
@@ -86,6 +92,11 @@ const UNIT_WORDS: Record<string, SpokenUnit> = {
   packet: 'packet', paket: 'packet', pkt: 'packet', pack: 'packet', packets: 'packet', paiket: 'packet',
 };
 const UNIT_SQUASHED = new Map(Object.entries(UNIT_WORDS).map(([k, v]) => [squash(k), v]));
+/**
+ * Short forms that are units only right after a number: "500 mili doodh" = 500 ml, but on its own
+ * मिली ("mili") also means "received", so it must not become a unit anywhere else.
+ */
+const AFTER_NUMBER_UNITS = new Map<string, SpokenUnit>([['mili', 'ml'], ['mil', 'ml'], ['gm', 'g'], ['gram', 'g']].map(([k, v]) => [squash(k!), v as SpokenUnit]));
 
 const FILLER = new Set(
   [
@@ -141,7 +152,7 @@ export function parseItemPhrases(text: string): ItemPhrase[] {
         cc.hasQty = true;
         continue;
       }
-      const u = unitOf(t);
+      const u = unitOf(t) ?? (wasNumber ? AFTER_NUMBER_UNITS.get(squash(t)) : undefined);
       // A unit word right after item words ("parle g", "atta packet") is part of the name.
       if (u && !wasNumber && cur && (cur as NonNullable<typeof cur>).words.length) {
         (cur as NonNullable<typeof cur>).words.push(t);

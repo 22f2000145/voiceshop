@@ -11,6 +11,7 @@ import billingRoutes from './routes/billing';
 import catalogueRoutes from './routes/catalogue';
 import reportRoutes from './routes/reports';
 import shopRoutes from './routes/shops';
+import whatsappRoutes from './routes/whatsapp';
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -130,6 +131,7 @@ export async function buildApp(svc: Services): Promise<FastifyInstance> {
       await v1.register(async (r) => catalogueRoutes(r, svc));
       await v1.register(async (r) => billingRoutes(r, svc));
       await v1.register(async (r) => reportRoutes(r, svc));
+      await v1.register(async (r) => whatsappRoutes(r, svc));
     },
     { prefix: '/v1' },
   );
