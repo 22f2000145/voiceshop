@@ -1,6 +1,12 @@
 node_modules/
 dist/
 .pgdata/
+# secrets: every .env variant and key file, anywhere; only the blank example is shared
 .env
+.env.*
+*.env
+!.env.example
+*.pem
+*.key
 *.log
 coverage/
