@@ -4,7 +4,7 @@ import { SHOP_TYPES, SHOP_TYPE_LABELS, type ShopType, type StarterItem } from '@
 import { api } from '../api';
 import { Button, ErrorText, Modal, toPaise, useAsync } from '../ui';
 
-type Row = StarterItem & { already_added: boolean };
+type Row = StarterItem & { already_added: boolean; similar_to: string | null };
 
 export default function StarterCatalogue({ onClose }: { onClose: () => void }) {
   const [type, setType] = useState<ShopType>('kirana');
@@ -18,6 +18,7 @@ export default function StarterCatalogue({ onClose }: { onClose: () => void }) {
   // guard against showing the previous type's rows while the next list loads
   const rows = (list.data?.items ?? []).filter((i) => i.shop_type === type);
   const free = rows.filter((i) => !i.already_added);
+  const fresh = free.filter((i) => !i.similar_to); // "select all" leaves out what the shop has under another spelling
   const chosen = free.filter((i) => picked.has(i.key));
   const categories = [...new Set(rows.map((i) => i.category))];
   const priceOf = (i: Row) => prices[i.key] ?? String(i.price_paise / 100);
@@ -29,12 +30,12 @@ export default function StarterCatalogue({ onClose }: { onClose: () => void }) {
       return next;
     });
 
-  const save = async () => {
+  const save = async (what: Row[]) => {
     setErr(null);
     setMsg('');
     setBusy(true);
     try {
-      const items = chosen.map((i) => {
+      const items = what.map((i) => {
         const p = toPaise(priceOf(i));
         if (!p) throw new Error(`${i.name}: daam sahi daalein.`);
         return { key: i.key, price_paise: p };
@@ -56,9 +57,14 @@ export default function StarterCatalogue({ onClose }: { onClose: () => void }) {
         {SHOP_TYPES.map((t) => <button key={t} className={type === t ? 'on' : ''} disabled={busy} onClick={() => { setType(t); setPicked(new Set()); setMsg(''); setErr(null); }}>{SHOP_TYPE_LABELS[t]}</button>)}
       </div>
       <p className="small warn">Daam sirf andaaze hain. Jodne se pehle apne daam check karein.</p>
+      {fresh.length > 0 && !picked.size && (
+        <Button big disabled={busy} onClick={() => void save(fresh)}>{busy ? 'Jod raha hoon…' : `Poori ${SHOP_TYPE_LABELS[type]} list jodo (${fresh.length} item)`}</Button>
+      )}
+      {msg && <p className="ok" role="status">{msg}</p>}
+      {!picked.size && <ErrorText error={err} />}
       <ErrorText error={list.error} />
       {categories.map((cat) => {
-        const keys = free.filter((i) => i.category === cat).map((i) => i.key);
+        const keys = fresh.filter((i) => i.category === cat).map((i) => i.key);
         const all = keys.length > 0 && keys.every((k) => picked.has(k));
         return (
           <div key={cat} className="subcard">
@@ -70,7 +76,7 @@ export default function StarterCatalogue({ onClose }: { onClose: () => void }) {
               <div key={i.key} className="starter-row">
                 <label className="check">
                   <input type="checkbox" checked={i.already_added || picked.has(i.key)} disabled={i.already_added || busy} onChange={(e) => toggle([i.key], e.target.checked)} />
-                  <span>{i.name} {i.already_added && <span className="tag">hai</span>}</span>
+                  <span>{i.name} {i.already_added && <span className="tag">hai</span>} {i.similar_to && <span className="tag warn">aapke paas “{i.similar_to}” hai</span>}</span>
                 </label>
                 {picked.has(i.key) && !i.already_added && (
                   <span className="starter-price">₹ <input inputMode="decimal" value={priceOf(i)} disabled={busy} aria-label={`${i.name} daam`} onChange={(e) => setPrices({ ...prices, [i.key]: e.target.value })} /> /{i.unit}</span>
@@ -81,9 +87,8 @@ export default function StarterCatalogue({ onClose }: { onClose: () => void }) {
         );
       })}
       <div className="starter-save">
-        {msg && <p className="small" role="status">{msg}</p>}
-        <ErrorText error={err} />
-        <Button big disabled={!chosen.length || busy} onClick={save}>{chosen.length} item jodo</Button>
+        {picked.size > 0 && <ErrorText error={err} />}
+        {chosen.length > 0 && <Button big disabled={busy} onClick={() => void save(chosen)}>{chosen.length} item jodo</Button>}
       </div>
     </Modal>
   );

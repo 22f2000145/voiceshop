@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { normalise, schemas, STARTER_ITEMS } from '@voiceshop/core';
+import { matchItem, normalise, schemas, STARTER_ITEMS, type StarterItem } from '@voiceshop/core';
 import { authenticate, IdParam, inShop, parse, type ShopCtx, type Services } from '../context';
 import { uuidv7 } from '../lib/crypto';
 import { E, isUniqueViolation } from '../lib/errors';
@@ -33,7 +33,13 @@ async function loadItem(ctx: ShopCtx, id: string, lock = false) {
   return r.rows[0];
 }
 
+const STARTER_NAMES = new Set(STARTER_ITEMS.map((i) => i.name.toLowerCase()));
 const STARTER_BY_KEY = new Map(STARTER_ITEMS.map((i) => [i.key, i]));
+
+/** The shop's own item that is the same thing under another spelling ("Aataa" = Atta loose), if any. */
+function sameThing<T extends { name: string; unit: string }>(it: StarterItem, own: T[]): T | undefined {
+  return own.find((o) => o.unit === it.unit && (matchItem(o.name, [{ id: it.key, name: it.name, aliases: it.aliases }]).best?.score ?? 0) >= 0.95);
+}
 
 const AliasParam = z.strictObject({ id: z.uuid(), aliasId: z.uuid() });
 
@@ -120,9 +126,17 @@ export default async function itemRoutes(app: FastifyInstance, svc: Services) {
   app.get('/catalogue/starter', async (req) => {
     const { shop_type } = parse(schemas.StarterQuery, req.query);
     return inShop(svc, req, async (ctx) => {
-      const have = await ctx.db.query('select lower(name) n from items where shop_id = $1 and deleted_at is null', [ctx.shopId]);
-      const names = new Set(have.rows.map((x) => x.n));
-      return { items: STARTER_ITEMS.filter((i) => i.shop_type === shop_type).map((i) => ({ ...i, already_added: names.has(i.name.toLowerCase()) })) };
+      const own = (await ctx.db.query('select name, unit from items where shop_id = $1 and deleted_at is null', [ctx.shopId])).rows;
+      const names = new Set(own.map((x) => x.name.toLowerCase()));
+      const list = STARTER_ITEMS.filter((i) => i.shop_type === shop_type);
+      // starter items themselves are never "lookalikes" of each other
+      const typed = own.filter((x) => !STARTER_NAMES.has(x.name.toLowerCase()));
+      return {
+        items: list.map((i) => {
+          const already = names.has(i.name.toLowerCase());
+          return { ...i, already_added: already, similar_to: already ? null : sameThing(i, typed)?.name ?? null };
+        }),
+      };
     });
   });
 
@@ -156,11 +170,11 @@ export default async function itemRoutes(app: FastifyInstance, svc: Services) {
         await ctx.audit('item.create', 'item', id, null, { source: 'starter', key: it.key, name: it.name, price_paise: pick.price_paise });
       }
       // Items the shop already has gain pack sizes they lack (e.g. kg for oil). Their own sizes and prices are never changed.
-      const own = await ctx.db.query('select id, lower(name) as n, unit from items where shop_id = $1 and deleted_at is null', [ctx.shopId]);
+      const own = await ctx.db.query('select id, name, lower(name) as n, unit from items where shop_id = $1 and deleted_at is null', [ctx.shopId]);
       const types = new Set(body.items.map((p) => STARTER_BY_KEY.get(p.key)!.shop_type));
       for (const it of STARTER_ITEMS) {
         if (!it.units.length || !types.has(it.shop_type)) continue;
-        const mine = own.rows.find((x) => x.n === it.name.toLowerCase() && x.unit === it.unit);
+        const mine = own.rows.find((x) => x.n === it.name.toLowerCase() && x.unit === it.unit) ?? sameThing(it, own.rows.filter((x) => !STARTER_NAMES.has(x.n)));
         if (!mine) continue;
         const got: string[] = [];
         for (const u of it.units) {

@@ -51,6 +51,21 @@ describe('starter catalogue', () => {
     expect(get('Doodh').units).toEqual([{ name: 'kg', factor_milli: 970 }, { name: 'packet', factor_milli: 500 }]);
   });
 
+  it('spots the same thing under another spelling, and gives it kg / litre', async () => {
+    const X = await ownerWithShop(c);
+    const call = caller(c, X);
+    for (const [name, unit] of [['Aataa', 'kg'], ['Doodh', 'l'], ['Sarason Tel', 'l'], ['Sirph', 'kg']]) await call('POST', '/v1/items', { name, unit, price_paise: 4200 });
+    const list = (await call('GET', '/v1/catalogue/starter?shop_type=kirana')).json().items;
+    expect(Object.fromEntries(list.filter((i: any) => i.similar_to).map((i: any) => [i.name, i.similar_to]))).toEqual({ 'Atta loose': 'Aataa', 'Sarson Tel': 'Sarason Tel', 'Detergent Powder': 'Sirph' });
+    const all = list.filter((i: any) => !i.already_added && !i.similar_to);
+    const r = (await call('POST', IMPORT, { items: all.map((i: any) => ({ key: i.key, price_paise: i.price_paise })) })).json();
+    expect(r).toEqual({ added: all.length, skipped: [] });
+    expect(all.length).toBeGreaterThan(160);
+    const items = (await call('GET', '/v1/items')).json().items;
+    expect(items.length).toBe(all.length + 4);
+    expect(items.find((i: any) => i.name === 'Sarason Tel')).toMatchObject({ price_paise: 4200, units: [{ name: 'kg' }, { name: 'packet' }] });
+  });
+
   it('an unknown key imports nothing; bad prices and extra fields are rejected', async () => {
     const call = caller(c, O);
     expect((await call('POST', IMPORT, { items: [{ key: 'kirana:rajma', price_paise: 100 }, { key: 'kirana:nope', price_paise: 100 }] })).statusCode).toBe(400);
