@@ -81,7 +81,7 @@ export const LIST_DONE = /(?:^|\s)(done|dan|list done|list dan|list ho gayi|list
 /** Throw away the waiting list. */
 export const LIST_CANCEL = /^(cancel|list cancel|galat|galat hai|mita do|mitao|list hatao|hatao sab|sab hatao|clear list)$/;
 
-const MAX_INPUT = 300;
+const MAX_INPUT = 1500; // a long spoken list in Devanagari; item queries are short
 
 const UNIT_WORDS: Record<string, SpokenUnit> = {
   kg: 'kg', g: 'g', l: 'l', ml: 'ml', pcs: 'pcs',
@@ -275,6 +275,14 @@ function cleanName(s: string): string {
     .trim();
 }
 
+/** "do chai patti", "2 kg atta aur ek bijli tape": expense words that are really items on a bill. */
+function looksLikeItems(t: string): boolean {
+  if (/\b(kharcha|kharch|expense|salary|kiraya|rent)\b/.test(t)) return false;
+  if (/\bcha+i+\s*(?:pat+(i|ee)|masala+)\b|\bcha+ay\s*pat+(i|ee)\b|\bbijl(i|ee)\s+(ka\s+|ki\s+)?tape\b/.test(t)) return true;
+  if (/\b(kg|g|l|ml|pcs|packet|dozen|darjan|peti|box|dabba|bora)\b/.test(t)) return true;
+  return !/\brs\b/.test(t) && parseItemPhrases(t).filter((p) => p.qty.milli !== undefined && p.qty.milli < 50_000).length >= 2;
+}
+
 function parseOne(t: string): Command[] {
   if (!t) return [];
   if (RE.confirm.test(t)) return [{ intent: 'CONFIRM' }];
@@ -324,7 +332,7 @@ function parseOne(t: string): Command[] {
       ];
   }
 
-  if (RE.expense.test(t) && amountIn(t) !== undefined && !RE.report.test(t)) {
+  if (RE.expense.test(t) && amountIn(t) !== undefined && !RE.report.test(t) && !looksLikeItems(t)) {
     const category: ExpenseCategory = /bijli|light bill|electricity/.test(t)
       ? 'electricity'
       : /kiraya|kiraaya|rent/.test(t)

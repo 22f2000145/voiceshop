@@ -13,6 +13,10 @@ const COOKIE = ['POST /v1/auth/token/refresh', 'POST /v1/auth/logout'];
 const USER_ONLY = ['GET /v1/me', 'POST /v1/shops', 'POST /v1/auth/pin', 'POST /v1/auth/pin/verify', 'GET /v1/auth/devices',
   'POST /v1/auth/devices/:id/approve', 'POST /v1/auth/devices/:id/revoke', 'POST /v1/auth/approve'];
 const SHOP = [
+  'GET /v1/ai/status', 'POST /v1/ai/voice', 'POST /v1/ai/ask', 'POST /v1/ai/supplier-bills/:id/read',
+  'POST /v1/supplier-bills', 'GET /v1/supplier-bills', 'GET /v1/supplier-bills/:id', 'GET /v1/supplier-bills/:id/image',
+  'POST /v1/supplier-bills/:id/save', 'POST /v1/supplier-bills/:id/paid', 'DELETE /v1/supplier-bills/:id',
+  'GET /v1/catalogue/starter', 'POST /v1/catalogue/starter/import',
   'GET /v1/shops/current', 'PATCH /v1/shops/current', 'PUT /v1/shops/current/payment-settings', 'DELETE /v1/shops/current/example-data',
   'GET /v1/members', 'POST /v1/members', 'PATCH /v1/members/:userId', 'DELETE /v1/members/:userId',
   'GET /v1/items', 'GET /v1/items/:id', 'POST /v1/items', 'PATCH /v1/items/:id', 'POST /v1/items/:id/archive',

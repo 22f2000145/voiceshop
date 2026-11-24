@@ -38,6 +38,7 @@ Three parts. The web app and the server share one library, so a bill is calculat
 | `auth.ts` | OTP login, token refresh, logout, PIN, owner approvals, devices |
 | `shops.ts` | `/me`, create shop, shop settings, UPI ID, staff members |
 | `items.ts` | Catalogue: items, aliases (other names), pack sizes, price history, stock movements |
+| `supplier-bills.ts` | Wholesaler bills: photo (`supplier_bill_images`), checked lines, stock-in, amount owed. Saved bills are locked by a trigger; purchases are reported apart from profit |
 | `customers.ts` | Customers and khata: opening udhaar, payments received, erase on request |
 | `billing.ts` | Bills, voids, returns, pending UPI payments |
 | `stock.ts` | Stock in, adjustments (damage, expiry, count…), daily stock-update list |

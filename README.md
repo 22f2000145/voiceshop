@@ -18,7 +18,7 @@ npm run dev:server   # terminal 2: API on http://127.0.0.1:8080. Login OTPs are 
 npm run dev:web      # terminal 3: open http://localhost:5173
 ```
 
-Always open `localhost:5173` (not `127.0.0.1`). A different address counts as a new device and has to be approved.
+Always open `localhost:5173` (not `127.0.0.1`). A different address counts as a new device.
 
 | Command | Does |
 |---|---|
@@ -65,7 +65,7 @@ Start with [docs/architecture.md](docs/architecture.md) for how the parts fit to
 
 | | |
 |---|---|
-| Next | Starter catalogue for new shops · real SMS provider for OTP (needed before any real shop can log in) |
+| Next | Connect the SMS webhook to a DLT gateway ([docs/sms.md](docs/sms.md); needed before any real shop can log in) |
 | Then | Hosting (AWS Mumbai) · pilot with 10–20 shops · grow the voice corpus with real shop sentences |
 | Later (phase 2+) | Android app with offline sync · GST invoices · suppliers · printer · automatic WhatsApp (Business API) |
 

@@ -7,6 +7,7 @@ import { withTx, type Db } from './db/pool';
 import { FieldCipher, sha256 } from './lib/crypto';
 import { AppError, E } from './lib/errors';
 import type { RateLimiter } from './lib/ratelimit';
+import type { AiClient } from './lib/ai';
 import type { SmsProvider } from './lib/sms';
 import type { TokenService } from './lib/tokens';
 
@@ -18,6 +19,8 @@ export interface Services {
   phonePepper: Buffer;
   otpPepper: Buffer;
   sms: SmsProvider;
+  /** null = AI help not configured */
+  ai: AiClient | null;
   limiter: RateLimiter;
   now: () => Date;
 }

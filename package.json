@@ -7,6 +7,7 @@
     "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
     "test": "npm run test -w @voiceshop/core && npm run test -w @voiceshop/server",
     "db:start": "npm run db:start -w @voiceshop/server",
+    "sms:test": "tsx apps/server/scripts/sms-receiver.ts",
     "dev:server": "npm run dev -w @voiceshop/server",
     "dev:web": "npm run dev -w @voiceshop/web"
   },

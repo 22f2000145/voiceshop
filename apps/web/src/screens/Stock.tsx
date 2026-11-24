@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api, newId } from '../api';
 import type { Me } from '../App';
+import SupplierBills from './SupplierBills';
 import { Button, ErrorText, Field, Modal, qtyText, useAsync } from '../ui';
 
 const GROUPS: Array<[string, string]> = [
@@ -14,10 +15,20 @@ const GROUPS: Array<[string, string]> = [
 export default function Stock({ me }: { me: Me }) {
   const data = useAsync(() => api('GET', '/stock/update'), []);
   const [adj, setAdj] = useState<any>(null);
+  const [bills, setBills] = useState(false);
+  const canBills = me.current_shop!.permissions.includes('stock.in') && me.current_shop!.permissions.includes('cost.view');
+  if (bills)
+    return (
+      <div className="screen">
+        <Button kind="ghost" onClick={() => { setBills(false); data.reload(); }}>‹ Stock</Button>
+        <SupplierBills />
+      </div>
+    );
   const canAdjust = me.current_shop!.permissions.includes('stock.adjust') || me.current_shop!.pin_permissions.includes('stock.adjust');
   return (
     <div className="screen">
       <h2>Stock update</h2>
+      {canBills && <Button kind="ghost" onClick={() => setBills(true)}>🧾 Wholesaler ke bill / maal jodo</Button>}
       <ErrorText error={data.error} />
       {GROUPS.map(([k, label]) => {
         const rows = data.data?.[k] ?? [];

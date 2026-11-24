@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { MAX_BILL_PAISE, MAX_PRICE_PAISE, MAX_QTY_MILLI } from './money';
 import { PERMISSIONS } from './permissions';
+import { SHOP_TYPES } from './starter';
 
 // No control characters, no angle brackets (we encode on output too; this is defence in depth).
 const SAFE_TEXT = /^[^\u0000-\u001f\u007f-\u009f<>]*$/u;
@@ -42,7 +43,7 @@ export const expenseCategory = z.enum(['rent', 'electricity', 'salary', 'transpo
 
 // ---------- Auth ----------
 export const OtpRequest = z.strictObject({ phone });
-export const OtpVerify = z.strictObject({ phone, code: otpCode, device_label: optText(40) });
+export const OtpVerify = z.strictObject({ phone, code: otpCode, device_label: optText(40), is_owner: z.boolean().optional() });
 /** Reject trivially guessable PINs: all same digit, or straight runs like 1234 / 9876. */
 export function isWeakPin(p: string): boolean {
   if (/^(\d)\1+$/.test(p)) return true;
@@ -70,6 +71,8 @@ export const ShopSettings = z.strictObject({
   default_credit_limit_paise: z.number().int().min(0).max(100_000_000).default(200000),
   stock_update_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).default('08:30'),
   speak_replies: z.boolean().default(true),
+  /** owner's switch: lets the server send phrases / bill photos to the AI provider */
+  ai_enabled: z.boolean().default(false),
 });
 export type ShopSettings = z.infer<typeof ShopSettings>;
 
@@ -112,7 +115,7 @@ export const MemberUpdate = z.strictObject({
 
 // ---------- Catalogue ----------
 const alias = text(1, 40);
-export const ItemUnit = z.strictObject({ name: z.enum(['peti', 'box', 'bora', 'dozen', 'packet', 'carton', 'dabba']), factor_milli: qtyMilli });
+export const ItemUnit = z.strictObject({ name: z.enum(['peti', 'box', 'bora', 'dozen', 'packet', 'carton', 'dabba', 'kg', 'l']), factor_milli: qtyMilli });
 
 export const ItemCreate = z.strictObject({
   name: text(1, 60),
@@ -128,6 +131,12 @@ export const ItemCreate = z.strictObject({
   units: z.array(ItemUnit).max(10).optional(),
   opening_stock_milli: z.number().int().min(0).max(MAX_QTY_MILLI).optional(),
   needs_details: z.boolean().optional(),
+});
+
+/** Starter catalogue import: prices the shopkeeper confirmed on the tick-list screen. */
+export const StarterQuery = z.strictObject({ shop_type: z.enum(SHOP_TYPES) });
+export const StarterImport = z.strictObject({
+  items: z.array(z.strictObject({ key: z.string().min(3).max(80), price_paise: pricePaise.min(1) })).min(1).max(200),
 });
 
 export const ItemUpdate = z.strictObject({
@@ -229,6 +238,34 @@ export const StockAdjust = z.strictObject({
   counted_milli: z.number().int().min(0).max(MAX_QTY_MILLI).optional(),
   note: optText(120),
 });
+
+// ---------- Wholesaler bills ----------
+export const SupplierBillSave = z.strictObject({
+  client_id: uuid,
+  supplier_name: text(1, 60),
+  bill_no: optText(30),
+  bill_date: z.iso.date(),
+  total_paise: positivePaise,
+  paid_paise: paise,
+  add_stock: z.boolean(),
+  /** save even though this supplier + bill number was saved before */
+  allow_duplicate: z.boolean().optional(),
+  lines: z.array(z.strictObject({
+    text: text(1, 80),
+    qty_text: optText(30),
+    total_paise: paise.nullable(),
+    item_id: uuid.nullable(),
+    qty_milli: qtyMilli.nullable(),
+  })).max(100),
+});
+export const SupplierBillPaid = z.strictObject({ paid_paise: paise });
+export const SupplierBillList = z.strictObject({ q: z.string().max(60).optional(), limit: z.coerce.number().int().min(1).max(200).default(100) });
+
+// ---------- AI help ----------
+export const AiVoice = z.strictObject({ text: text(1, 1000) });
+export const AiAsk = z.strictObject({ question: text(1, 200) });
+/** A shrunk JPEG photo, base64. */
+export const PhotoUpload = z.strictObject({ image: z.string().min(100).max(1_900_000).regex(/^[A-Za-z0-9+/]+={0,2}$/) });
 
 // ---------- Expenses ----------
 export const ExpenseCreate = z.strictObject({

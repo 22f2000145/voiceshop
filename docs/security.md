@@ -6,7 +6,7 @@
 | Database roles | `vs_owner` runs migrations; `vs_app` (API) has no UPDATE/DELETE on history tables; `vs_jobs` (retention) bypasses RLS but holds only the grants it needs |
 | Auth | 6-digit OTP (hashed, 5 min, 5 tries, 30 s resend, 5/hour/number in DB, per-IP limits, same answer for any number); Ed25519 JWT access tokens (15 min, in memory only); rotating refresh token in an `httpOnly; SameSite=Strict; Path=/v1/auth` cookie with reuse detection that kills the whole session family |
 | CSRF | The API uses Bearer tokens; the two cookie endpoints require a custom header and same Origin / Fetch-Metadata |
-| SIM swap | A new device waits for approval from an existing signed-in device (More → Devices) or a 24 h cool-off (`NEW_DEVICE_COOLOFF_HOURS`); the owner sees pending devices and can block them |
+| SIM swap | Staff: a new device waits for approval from an existing device (More → Devices) or a 24 h cool-off (`NEW_DEVICE_COOLOFF_HOURS`). Owners: ticking the owner box skips the wait, so the OTP alone lets a new device in. **Anyone who can receive the owner's OTP can sign in as the owner**; consider also asking for the PIN before going live |
 | PIN | argon2id (Node built-in, OWASP parameters); weak PINs rejected (1234, 1111, 2580…); lockout with back-off; 10 failures on your own device revoke all sessions; staff typing wrong owner PINs cannot log the owner out |
 | Risky actions | Single-use, 5-minute, device-bound owner approval token (owner PIN) for: void, UPI/GSTIN change, staff changes, export, account delete, customer erase, credit-limit override, staff discounts above limit, staff returns and stock adjustments. Staff can never void, change prices or see cost |
 | Money integrity | Integer paise; the server recomputes every total with the same `packages/core` code; DB checks `total = subtotal − discount + round_off` and Σ lines = subtotal at commit; bills, lines, ledger, stock movements, expenses and audit log are append-only (triggers + no UPDATE/DELETE grants); payments only move forward in status; opening udhaar at most once per customer (unique index) |
@@ -19,7 +19,7 @@
 
 ## Before going live
 
-- A DLT-registered SMS provider in `apps/server/src/lib/sms.ts`. The server refuses to start in production with the console provider.
+- Connect the SMS webhook to a DLT-registered SMS gateway ([sms.md](sms.md)); anyone who can read the webhook's logs can read OTPs, so keep log saving off there. The server refuses to start in production with the console provider.
 - Rate limits are in process memory: use Redis before running more than one server. Set `TRUST_PROXY=true` behind a load balancer.
 - Secrets (`FIELD_KEY`, peppers, `JWT_PRIVATE_KEY`) in a secrets manager, not in a file on the server. Losing `FIELD_KEY` means losing every stored phone number.
 - External penetration test; privacy notice and terms reviewed by a lawyer; GST rules checked by a CA; backups and a restore drill on the managed PostgreSQL.

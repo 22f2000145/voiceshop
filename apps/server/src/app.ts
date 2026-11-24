@@ -10,9 +10,11 @@ import authRoutes from './routes/auth';
 import billingRoutes from './routes/billing';
 import customerRoutes from './routes/customers';
 import expenseRoutes from './routes/expenses';
+import aiRoutes from './routes/ai';
 import itemRoutes from './routes/items';
 import reportRoutes from './routes/reports';
 import shopRoutes from './routes/shops';
+import supplierBillRoutes from './routes/supplier-bills';
 import stockRoutes from './routes/stock';
 import whatsappRoutes from './routes/whatsapp';
 
@@ -138,6 +140,8 @@ export async function buildApp(svc: Services): Promise<FastifyInstance> {
       await v1.register(async (r) => expenseRoutes(r, svc));
       await v1.register(async (r) => reportRoutes(r, svc));
       await v1.register(async (r) => whatsappRoutes(r, svc));
+      await v1.register(async (r) => supplierBillRoutes(r, svc));
+      await v1.register(async (r) => aiRoutes(r, svc));
     },
     { prefix: '/v1' },
   );

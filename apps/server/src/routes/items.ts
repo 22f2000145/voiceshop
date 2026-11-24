@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { normalise, schemas } from '@voiceshop/core';
+import { normalise, schemas, STARTER_ITEMS } from '@voiceshop/core';
 import { authenticate, IdParam, inShop, parse, type ShopCtx, type Services } from '../context';
 import { uuidv7 } from '../lib/crypto';
 import { E, isUniqueViolation } from '../lib/errors';
@@ -32,6 +32,8 @@ async function loadItem(ctx: ShopCtx, id: string, lock = false) {
   if (!r.rows[0]) throw E.notFound('Item');
   return r.rows[0];
 }
+
+const STARTER_BY_KEY = new Map(STARTER_ITEMS.map((i) => [i.key, i]));
 
 const AliasParam = z.strictObject({ id: z.uuid(), aliasId: z.uuid() });
 
@@ -111,6 +113,63 @@ export default async function itemRoutes(app: FastifyInstance, svc: Services) {
       await ctx.audit('item.create', 'item', id, null, itemOut(it, true));
       reply.code(201);
       return { item: itemOut(it, ctx.can('cost.view')) };
+    });
+  });
+
+  // ---------------- Starter catalogue ----------------
+  app.get('/catalogue/starter', async (req) => {
+    const { shop_type } = parse(schemas.StarterQuery, req.query);
+    return inShop(svc, req, async (ctx) => {
+      const have = await ctx.db.query('select lower(name) n from items where shop_id = $1 and deleted_at is null', [ctx.shopId]);
+      const names = new Set(have.rows.map((x) => x.n));
+      return { items: STARTER_ITEMS.filter((i) => i.shop_type === shop_type).map((i) => ({ ...i, already_added: names.has(i.name.toLowerCase()) })) };
+    });
+  });
+
+  app.post('/catalogue/starter/import', async (req) => {
+    const body = parse(schemas.StarterImport, req.body);
+    return inShop(svc, req, async (ctx) => {
+      await ctx.require('item.create');
+      await ctx.require('item.price'); // a bulk import sets many prices at once: not for staff
+      const n = await ctx.db.query('select count(*)::int n from items where shop_id = $1 and deleted_at is null', [ctx.shopId]);
+      if (n.rows[0].n + body.items.length > 20000) throw E.conflict('ITEM_LIMIT', 'Item limit reached.');
+      const added: string[] = [];
+      const skipped: string[] = [];
+      for (const pick of body.items) {
+        const it = STARTER_BY_KEY.get(pick.key);
+        if (!it) throw E.bad('UNKNOWN_ITEM', 'This item is not in the starter list.');
+        const id = uuidv7();
+        const ins = await ctx.db.query(
+          `insert into items (id, shop_id, name, category, unit, price_paise, updated_by) values ($1,$2,$3,$4,$5,$6,$7)
+           on conflict (shop_id, lower(name)) where deleted_at is null do nothing`,
+          [id, ctx.shopId, it.name, it.category, it.unit, pick.price_paise, ctx.userId],
+        );
+        if (!ins.rowCount) {
+          skipped.push(it.name); // the shop already has it: never overwrite its price
+          continue;
+        }
+        for (const a of new Set([it.name, ...it.aliases].map((x) => normalise(x))))
+          await ctx.db.query(`insert into item_aliases (id, shop_id, item_id, alias_norm, source) values ($1,$2,$3,$4,'catalogue')`, [uuidv7(), ctx.shopId, id, a]);
+        for (const u of it.units)
+          await ctx.db.query('insert into item_units (id, shop_id, item_id, name, factor_milli) values ($1,$2,$3,$4,$5)', [uuidv7(), ctx.shopId, id, u.name, u.factor_milli]);
+        added.push(it.name);
+        await ctx.audit('item.create', 'item', id, null, { source: 'starter', key: it.key, name: it.name, price_paise: pick.price_paise });
+      }
+      // Items the shop already has gain pack sizes they lack (e.g. kg for oil). Their own sizes and prices are never changed.
+      const own = await ctx.db.query('select id, lower(name) as n, unit from items where shop_id = $1 and deleted_at is null', [ctx.shopId]);
+      const types = new Set(body.items.map((p) => STARTER_BY_KEY.get(p.key)!.shop_type));
+      for (const it of STARTER_ITEMS) {
+        if (!it.units.length || !types.has(it.shop_type)) continue;
+        const mine = own.rows.find((x) => x.n === it.name.toLowerCase() && x.unit === it.unit);
+        if (!mine) continue;
+        const got: string[] = [];
+        for (const u of it.units) {
+          const r = await ctx.db.query('insert into item_units (id, shop_id, item_id, name, factor_milli) values ($1,$2,$3,$4,$5) on conflict (item_id, name) do nothing', [uuidv7(), ctx.shopId, mine.id, u.name, u.factor_milli]);
+          if (r.rowCount) got.push(u.name);
+        }
+        if (got.length) await ctx.audit('item.update', 'item', mine.id, null, { source: 'starter', units_added: got });
+      }
+      return { added: added.length, skipped };
     });
   });
 

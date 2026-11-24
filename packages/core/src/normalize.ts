@@ -109,6 +109,8 @@ const SPELLINGS: Record<string, string> = {
   keejee: 'kg', kejee: 'kg', kejii: 'kg', keji: 'kg', kilow: 'kg', kiloo: 'kg', keelo: 'kg', kilo: 'kg',
   // English fractions as Hindi speech-to-text writes them: हाफ, हाफ़, क्वार्टर
   haaph: 'half', haph: 'half', haaf: 'half', haf: 'half', haaff: 'half', kvaartar: 'quarter', kvartar: 'quarter', kwaartar: 'quarter', quater: 'quarter',
+  // English numbers and "and" as Hindi speech-to-text writes them: टू, फोर, फाइव, एंड
+  too: 'two', van: 'one', phor: 'four', phaaiv: 'five', siks: 'six', sevan: 'seven', et: 'eight', naain: 'nine', end: 'and', aind: 'and',
   graam: 'g', graama: 'g', leetar: 'l', leetara: 'l', litar: 'l', peesa: 'pcs',
   kampleet: 'complete', kampleeta: 'complete', kanpleet: 'complete', kampleta: 'complete',
   yoopeeaaee: 'upi', yupeeaai: 'upi', yoopeeaai: 'upi', yupiaai: 'upi', yoopiai: 'upi',
@@ -128,7 +130,7 @@ export function squash(s: string): string {
   return normalise(s)
     .replace(/[^a-z0-9 ]/g, '')
     .replace(/aa/g, 'a')
-    .replace(/ee|ii/g, 'i')
+    .replace(/ee|ii|ie\b/g, 'i')
     .replace(/oo|uu/g, 'u')
     .replace(/w/g, 'v')
     .replace(/ph/g, 'f')

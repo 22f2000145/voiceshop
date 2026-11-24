@@ -101,10 +101,9 @@ export default function App() {
       {phase === 'pending' && (
         <div className="card center">
           <h2>Naya device</h2>
-          <p>Is phone ko aapke purane phone se approve karna hoga, ya {pendingInfo ? new Date(pendingInfo).toLocaleString('en-IN') : '24 ghante'} tak rukna hoga.</p>
-          <p>Approve kaise karein: jis phone ya browser mein aap pehle se login hain, wahan <strong>More → Devices</strong> kholein, is device ke aage <strong>Approve</strong> dabayein aur apna PIN daalein. Phir yahan "Phir se check karein" dabayein.</p>
-          <p className="muted">Agar yeh aap nahi hain, purane phone par is device ko block karein.</p>
-          <Button onClick={() => void boot()}>Phir se check karein</Button>
+          <Button big onClick={async () => { await logout(); setPhase('login'); }}>Main malik hoon: OTP se login</Button>
+          <p className="muted small">Staff: apne purane phone par <strong>More → Devices</strong> se approve karein, ya {pendingInfo ? new Date(pendingInfo).toLocaleString('en-IN') : '24 ghante'} tak rukein.</p>
+          <Button kind="ghost" onClick={() => void boot()}>Phir se check karein</Button>
         </div>
       )}
       {phase === 'pin' && <SetPin onDone={() => void loadMe()} />}
@@ -162,6 +161,7 @@ function Login({ onDone }: { onDone: (pending: boolean, after?: string) => void 
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [consent, setConsent] = useState(false);
+  const [isOwner, setIsOwner] = useState(false);
   const send = async () => {
     setErr(null);
     setBusy(true);
@@ -178,7 +178,7 @@ function Login({ onDone }: { onDone: (pending: boolean, after?: string) => void 
     setErr(null);
     setBusy(true);
     try {
-      const r = await verifyOtp(phone, code);
+      const r = await verifyOtp(phone, code, isOwner);
       onDone(r.status === 'pending_approval', r.approve_after);
     } catch (e) {
       setErr(e);
@@ -202,6 +202,10 @@ function Login({ onDone }: { onDone: (pending: boolean, after?: string) => void 
           </span>
         </label>
       )}
+      <label className="check">
+        <input type="checkbox" checked={isOwner} onChange={(e) => setIsOwner(e.target.checked)} />
+        <span><strong>Main dukaan ka malik hoon</strong> (OTP registered number par aayega)</span>
+      </label>
       {sent && (
         <Field label="OTP (6 digits)">
           <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))} required />

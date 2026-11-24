@@ -8,7 +8,7 @@ const RAW: Array<[number, string[]]> = [
   [3, ['teen', 'three', 'tin']],
   [4, ['char', 'chaar', 'four', 'chār']],
   [5, ['paanch', 'panch', 'five', 'paach', 'pach']],
-  [6, ['chhah', 'chhe', 'che', 'chah', 'six', 'chhai', 'chheh']],
+  [6, ['chhah', 'chhe', 'che', 'chah', 'six', 'chheh']],
   [7, ['saat', 'seven']],
   [8, ['aath', 'eight', 'aat']],
   [9, ['nau', 'nine']],

@@ -40,13 +40,22 @@ export function resolveQty(qty: QtySpec, item: ResolvableItem): QtyResult {
       break;
     case 'kg':
     case 'l':
-      if ((qty.unit === 'kg') !== (item.unit === 'kg') || item.unit === 'pcs') return mismatch();
-      milli = n;
+      if (qty.unit === item.unit) milli = n;
+      else {
+        // oil and milk are sold by kg and by litre: 1 kg = the item's own "kg" size in litres (and the reverse)
+        const f = item.unit === 'pcs' ? undefined : pack(qty.unit);
+        if (!f) return mismatch();
+        milli = Math.round((n * f) / 1000);
+      }
       break;
     case 'g':
     case 'ml':
-      if ((qty.unit === 'g') !== (item.unit === 'kg') || item.unit === 'pcs') return mismatch();
-      milli = Math.round(n / 1000);
+      {
+        const big = qty.unit === 'g' ? 'kg' : 'l';
+        const f = big === item.unit ? 1000 : item.unit === 'pcs' ? undefined : pack(big);
+        if (!f) return mismatch();
+        milli = Math.round((n * f) / 1_000_000);
+      }
       break;
     case 'dozen':
       milli = n * 12;

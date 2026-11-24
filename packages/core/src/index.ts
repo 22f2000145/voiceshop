@@ -5,6 +5,8 @@ export * from './normalize';
 export * from './numbers';
 export * from './parser';
 export * from './match';
+export * from './spoken-list';
 export * from './resolve';
 export * from './permissions';
+export * from './starter';
 export * as schemas from './schemas';

@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { api } from '../api';
+import { Chat, type ChatMessage } from '../Chat';
 import type { Me } from '../App';
-import { ErrorText, qtyText, rs, useAsync, WhatsAppButton } from '../ui';
+import { Button, ErrorText, qtyText, rs, useAsync, WhatsAppButton } from '../ui';
 
 const PERIODS: Array<[string, string]> = [['today', 'Aaj'], ['yesterday', 'Kal'], ['7d', '7 din'], ['this_month', 'Is mahine'], ['last_month', 'Pichhla mahina'], ['fy', 'Saal']];
 
@@ -17,6 +18,7 @@ export default function Reports({ me }: { me: Me }) {
           {PERIODS.map(([k, l]) => <button key={k} className={period === k ? 'on' : ''} onClick={() => setPeriod(k)}>{l}</button>)}
         </div>
       )}
+      {full && <AskAi />}
       <ErrorText error={r.error} />
       {full && (period === 'today' || period === 'yesterday') && (
         <WhatsAppButton path={`/whatsapp/daily-summary?period=${period}`} refresh={d} label={`${period === 'today' ? 'Aaj' : 'Kal'} ka hisaab mujhe WhatsApp karo`} />
@@ -29,6 +31,8 @@ export default function Reports({ me }: { me: Me }) {
             <Stat label="Bill" value={String(d.bills)} />
             <Stat label="Average bill" value={rs(d.average_bill_paise)} />
             {d.profit && <Stat label="Andaazan munafa" value={rs(d.profit.estimated_profit_paise)} />}
+            {d.purchases_paise !== undefined && <Stat label="Maal kharida (bill)" value={rs(d.purchases_paise)} />}
+            {d.supplier_due_paise > 0 && <Stat label="Wholesaler ko dena" value={rs(d.supplier_due_paise)} />}
             <Stat label="Kharcha" value={rs(d.expenses_paise)} />
             <Stat label="Kul udhaar" value={rs(d.udhaar_outstanding_paise)} />
           </div>
@@ -87,4 +91,66 @@ function Bars({ rows, best }: { rows: Array<{ label: string; value: number }>; b
       ))}
     </div>
   );
+}
+
+/** A typed question → the AI picks a report → the numbers come from our own report, never from the AI. */
+function AskAi() {
+  const status = useAsync(() => api<{ enabled: boolean }>('GET', '/ai/status'), []);
+  const [q, setQ] = useState('');
+  const [chat, setChat] = useState<ChatMessage[]>([]);
+  const [busy, setBusy] = useState(false);
+  if (!status.data?.enabled) return null;
+  const add = (who: ChatMessage['who'], text: string) => setChat((c) => [...c.slice(-40), { who, text }]);
+  const ask = async (question: string) => {
+    if (busy || !question.trim()) return;
+    add('you', question.trim());
+    setQ('');
+    setBusy(true);
+    try {
+      const c = await api<{ topic: string; period: string }>('POST', '/ai/ask', { question });
+      add('app', c.topic === 'unknown'
+        ? 'Iska jawab report mein nahi hai. Bikri, munafa, item, kharcha ya udhaar ke baare mein poochiye.'
+        : answer(c.topic, c.period, await api('GET', `/reports/summary?period=${c.period}`)));
+    } catch (e) {
+      add('app', e instanceof Error ? e.message : 'Jawab nahi mila. Phir se poochiye.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="ask" aria-label="Report se sawaal">
+      <Chat messages={chat} thinking={busy} />
+      {!chat.length && (
+        <div className="chips">
+          {['Is hafte kya zyada bika?', 'Aaj kitna munafa hua?', 'Kitna udhaar baaki hai?'].map((x) => <button key={x} type="button" onClick={() => void ask(x)}>{x}</button>)}
+        </div>
+      )}
+      <form className="typed" onSubmit={(e) => { e.preventDefault(); void ask(q); }}>
+        <input value={q} maxLength={200} onChange={(e) => setQ(e.target.value)} placeholder="Dukaan ke baare mein poochiye…" aria-label="Sawaal likhiye" />
+        <Button type="submit" disabled={busy || !q.trim()}>Poocho</Button>
+      </form>
+    </section>
+  );
+}
+
+const PERIOD_NAMES: Record<string, string> = { today: 'Aaj', yesterday: 'Kal', '7d': 'Pichhle 7 din', '30d': 'Pichhle 30 din', this_week: 'Is hafte', last_week: 'Pichhle hafte', this_month: 'Is mahine', last_month: 'Pichhle mahine', fy: 'Is saal' };
+
+function answer(topic: string, period: string, d: any): string {
+  const p = PERIOD_NAMES[period] ?? period;
+  switch (topic) {
+    case 'sales': return `${p}: bikri ${rs(d.net_sales_paise)}, ${d.bills} bill.`;
+    case 'profit': return d.profit ? `${p}: andaazan munafa ${rs(d.profit.estimated_profit_paise)}.` : 'Munafa dekhne ki ijaazat nahi hai.';
+    case 'top_items': return `${p} sabse zyada: ${d.top_by_value.slice(0, 5).map((i: any) => `${i.name} (${rs(i.sales_paise)})`).join(', ') || 'kuch nahi'}.`;
+    case 'payments': return `${p}: ${d.payment_split.map((x: any) => `${x.mode}${x.status === 'pending' ? ' (pending)' : ''} ${rs(x.amount_paise)}`).join(', ') || 'koi payment nahi'}.`;
+    case 'expenses': return `${p}: kharcha ${rs(d.expenses_paise)}.`;
+    case 'udhaar': return `Abhi kul udhaar ${rs(d.udhaar_outstanding_paise)}.`;
+    case 'low_stock': return `Abhi ${d.low_stock_items} item kam ya khatam hain. Stock screen dekhiye.`;
+    case 'busy_hours': {
+      const h = d.by_hour.reduce((a: any, b: any) => (b.bills > a.bills ? b : a));
+      return h.bills ? `${p}: sabse zyada bheed ${h.hour}:00 baje (${h.bills} bill).` : `${p}: koi bill nahi.`;
+    }
+    case 'purchases': return d.purchases_paise === undefined ? 'Kharid dekhne ki ijaazat nahi hai.' : `${p}: ${rs(d.purchases_paise)} ka maal kharida. Wholesalers ko abhi ${rs(d.supplier_due_paise)} dena hai.`;
+    case 'returns': return `${p}: wapsi ${rs(d.returns_paise)}.`;
+    default: return 'Jawab nahi mila.';
+  }
 }

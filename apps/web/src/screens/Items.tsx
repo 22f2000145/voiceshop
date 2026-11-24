@@ -3,19 +3,24 @@ import { api, newId } from '../api';
 import type { Me } from '../App';
 import { Button, ErrorText, Field, Modal, qtyText, rs, toPaise, useAsync } from '../ui';
 import type { Item } from '../types';
+import StarterCatalogue from './StarterCatalogue';
 
 export default function Items({ me }: { me: Me }) {
   const perms = me.current_shop!.permissions;
   const [q, setQ] = useState('');
   const list = useAsync(() => api<{ items: Item[] }>('GET', `/items${q ? `?q=${encodeURIComponent(q)}` : ''}`), [q]);
   const [edit, setEdit] = useState<Item | 'new' | null>(null);
+  const [starter, setStarter] = useState(false);
+  const canStarter = perms.includes('item.create') && perms.includes('item.price');
   return (
     <div className="screen">
       <div className="row">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Dhoondo" aria-label="Search items" maxLength={60} />
         {perms.includes('item.create') && <Button onClick={() => setEdit('new')}>+ Naya</Button>}
       </div>
+      {canStarter && <Button kind="ghost" onClick={() => setStarter(true)}>Ready list se items jodo</Button>}
       <ErrorText error={list.error} />
+      {list.data?.items.length === 0 && !q && canStarter && <p className="muted">Abhi koi item nahi hai. Ready list se chuniye, ya "+ Naya" se khud likhiye.</p>}
       {list.data?.items.map((i) => (
         <button key={i.id} className="list-row" onClick={() => setEdit(i)}>
           <div>
@@ -28,6 +33,7 @@ export default function Items({ me }: { me: Me }) {
           </div>
         </button>
       ))}
+      {starter && <StarterCatalogue onClose={() => (setStarter(false), list.reload())} />}
       {edit && <ItemForm me={me} item={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), list.reload())} />}
     </div>
   );
@@ -106,7 +112,7 @@ function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; o
   );
 }
 
-const PACK_NAMES = ['peti', 'box', 'bora', 'dozen', 'packet', 'carton', 'dabba'] as const;
+const PACK_NAMES = ['peti', 'box', 'bora', 'dozen', 'packet', 'carton', 'dabba', 'kg', 'l'] as const;
 type PackName = (typeof PACK_NAMES)[number];
 type PackRow = { name: PackName; qty: string };
 
@@ -131,7 +137,9 @@ function sameUnits(a: Array<{ name: string; factor_milli: number }>, b: Array<{ 
 
 function PackSizes({ unit, rows, onChange }: { unit: Item['unit']; rows: PackRow[]; onChange: (r: PackRow[]) => void }) {
   const set = (i: number, r: Partial<PackRow>) => onChange(rows.map((x, j) => (j === i ? { ...x, ...r } : x)));
-  const next = PACK_NAMES.find((n) => !rows.some((r) => r.name === n));
+  // kg and litre convert only between each other (oil, milk); they make no sense on pieces or on the item's own unit
+  const names = PACK_NAMES.filter((n) => (n !== 'kg' && n !== 'l') || (unit !== 'pcs' && n !== unit));
+  const next = names.find((n) => !rows.some((r) => r.name === n));
   return (
     <div className="subcard">
       <p className="small"><strong>Peti / box</strong>: ek peti mein kitne {unit}? Phir bill mein "2 peti" bol sakte hain.</p>
@@ -139,7 +147,7 @@ function PackSizes({ unit, rows, onChange }: { unit: Item['unit']; rows: PackRow
         <div key={i} className="pack-row">
           <span>1</span>
           <select value={r.name} aria-label="Pack name" onChange={(e) => set(i, { name: e.target.value as PackName, ...(e.target.value === 'dozen' && !r.qty ? { qty: '12' } : {}) })}>
-            {PACK_NAMES.map((n) => <option key={n} value={n}>{n}</option>)}
+            {names.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
           <span>=</span>
           <input inputMode="decimal" value={r.qty} placeholder="24" aria-label={`${r.name} mein kitne ${unit}`} onChange={(e) => set(i, { qty: e.target.value })} />

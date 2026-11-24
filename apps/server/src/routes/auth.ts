@@ -171,6 +171,17 @@ export default async function authRoutes(app: FastifyInstance, svc: Services) {
         await db.query('insert into users (id, phone_hash, phone_enc) values ($1,$2,$3)', [id, ph, svc.cipher.encrypt(`user:${id}`, body.phone)]);
         u = { id, has_pin: false };
       }
+      if (body.is_owner) {
+        // "I am the owner" skips the new-device wait, so the registered number must really own a shop (or have none yet).
+        // Throwing rolls back, so the same code still works with the box unticked.
+        await db.query(`select set_config('app.user_id', $1, true)`, [u.id]);
+        const m = await db.query(
+          `select count(*)::int as n, count(*) filter (where role = 'owner')::int as owned from shop_members where user_id = $1 and status = 'active'`,
+          [u.id],
+        );
+        await db.query(`select set_config('app.user_id', '', true)`);
+        if (m.rows[0].n > 0 && m.rows[0].owned === 0) throw new AppError(403, 'NOT_OWNER', 'This number is not a shop owner. Untick the owner box and try again.');
+      }
       // Only devices with a live session count; a logged-out or long-idle browser does not hold the account hostage.
       const others = await db.query(
         `select count(*)::int as n from devices d
@@ -179,7 +190,7 @@ export default async function authRoutes(app: FastifyInstance, svc: Services) {
         [u.id],
       );
       const deviceId = uuidv7();
-      const needsApproval = others.rows[0].n > 0 && svc.cfg.NEW_DEVICE_COOLOFF_HOURS > 0;
+      const needsApproval = !body.is_owner && others.rows[0].n > 0 && svc.cfg.NEW_DEVICE_COOLOFF_HOURS > 0;
       await db.query(
         `insert into devices (id, user_id, label, user_agent, approved_at, approve_after)
          values ($1,$2,$3,$4, case when $5 then null else now() end, case when $5 then now() + make_interval(hours => $6) else null end)`,

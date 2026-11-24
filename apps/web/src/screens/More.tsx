@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { api, newId } from '../api';
 import type { Me } from '../App';
+import SupplierBills from './SupplierBills';
 import { Button, ErrorText, Field, Modal, PinPad, qtyText, rs, toPaise, useAsync } from '../ui';
 
-type Section = null | 'shop' | 'bills' | 'expenses' | 'staff' | 'devices' | 'audit' | 'data';
+type Section = null | 'shop' | 'bills' | 'purchases' | 'expenses' | 'staff' | 'devices' | 'audit' | 'data';
 
 export default function More({ me, reload, switchShop, onLogout }: { me: Me; reload: () => void; switchShop: (id: string | null) => void; onLogout: () => void }) {
   const [sec, setSec] = useState<Section>(null);
@@ -11,6 +12,7 @@ export default function More({ me, reload, switchShop, onLogout }: { me: Me; rel
   const owner = s.role === 'owner';
   const items: Array<[Section, string, boolean]> = [
     ['bills', 'Bills, wapsi, void', true],
+    ['purchases', 'Wholesaler ke bill', s.permissions.includes('stock.in') && s.permissions.includes('cost.view')],
     ['expenses', 'Kharcha', true],
     ['shop', 'Dukaan settings', s.permissions.includes('shop.edit') || owner],
     ['staff', 'Staff', owner],
@@ -36,6 +38,7 @@ export default function More({ me, reload, switchShop, onLogout }: { me: Me; rel
       {sec && <Button kind="ghost" onClick={() => setSec(null)}>‹ Back</Button>}
       {sec === 'shop' && <ShopSettings me={me} reload={reload} />}
       {sec === 'bills' && <Bills me={me} />}
+      {sec === 'purchases' && <SupplierBills />}
       {sec === 'expenses' && <Expenses />}
       {sec === 'staff' && <Staff />}
       {sec === 'devices' && <Devices me={me} />}
@@ -61,6 +64,10 @@ function ShopSettings({ me, reload }: { me: Me; reload: () => void }) {
       <Field label="Bill ke neeche"><input value={form.bill_footer} maxLength={120} onChange={(e) => set('bill_footer', e.target.value)} /></Field>
       <label className="check"><input type="checkbox" checked={form.round_off} onChange={(e) => set('round_off', e.target.checked)} /> Rupaye mein round off</label>
       <label className="check"><input type="checkbox" checked={form.speak_replies} onChange={(e) => set('speak_replies', e.target.checked)} /> Jawab bol kar sunao</label>
+      {me.current_shop!.role === 'owner' && (
+        <label className="check"><input type="checkbox" checked={form.ai_enabled} onChange={(e) => set('ai_enabled', e.target.checked)} />
+          <span>AI madad. Samajh na aane wali baat, report ke sawaal, aur supplier bill ki photo bahar ki AI company ko bheji jaati hai. Customer list aur bikri nahi bheji jaati.</span></label>
+      )}
       <Field label="Bhasha (voice)">
         <select value={form.language} onChange={(e) => set('language', e.target.value)}>
           <option value="hinglish">Hinglish</option><option value="hi">Hindi</option><option value="en">English</option>
@@ -74,7 +81,7 @@ function ShopSettings({ me, reload }: { me: Me; reload: () => void }) {
         try {
           await api('PATCH', '/shops/current', {
             name: form.name, address: form.address || null, bill_footer: form.bill_footer || null,
-            settings: { round_off: form.round_off, speak_replies: form.speak_replies, language: form.language, discount_limit_bp: form.discount_limit_bp },
+            settings: { round_off: form.round_off, speak_replies: form.speak_replies, language: form.language, discount_limit_bp: form.discount_limit_bp, ...(me.current_shop!.role === 'owner' ? { ai_enabled: form.ai_enabled } : {}) },
           });
           setMsg('Save ho gaya');
           reload();

@@ -19,6 +19,8 @@ beforeAll(async () => {
     const cu = await makeCustomer(call);
     const b = await call('POST', '/v1/bills', cashBill([{ id: it.id }], 1000, { customer_id: cu.id, payments: [{ mode: 'credit', amount_paise: 1000 }] }));
     expect(b.statusCode).toBe(201);
+    const up = await call('POST', '/v1/supplier-bills', { image: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200)]).toString('base64') });
+    expect(up.statusCode).toBe(201);
     await call('POST', '/v1/expenses', { client_id: uuid(), category: 'rent', amount_paise: 500 });
     await call('POST', `/v1/customers/${cu.id}/payments`, { client_id: uuid(), amount_paise: 200, mode: 'cash' });
   }
@@ -68,7 +70,7 @@ describe('row-level security', () => {
   });
 
   it('with no shop context every shop table looks empty', async () => {
-    const tables = ['items', 'item_aliases', 'item_stock', 'stock_movements', 'customers', 'customer_ledger', 'bills', 'bill_lines', 'payments', 'expenses', 'audit_log', 'applied_ops', 'shops', 'shop_members'];
+    const tables = ['items', 'item_aliases', 'item_stock', 'stock_movements', 'customers', 'customer_ledger', 'bills', 'bill_lines', 'payments', 'expenses', 'supplier_bills', 'supplier_bill_images', 'audit_log', 'applied_ops', 'shops', 'shop_members'];
     for (const t of tables) {
       const n = await asApp(null, null, (db) => db.query(`select count(*)::int n from ${t}`));
       expect({ t, n: n.rows[0].n }).toEqual({ t, n: 0 });
@@ -76,7 +78,7 @@ describe('row-level security', () => {
   });
 
   it('shop A context never sees shop B rows', async () => {
-    const tables = ['items', 'item_aliases', 'item_stock', 'stock_movements', 'customers', 'customer_ledger', 'bills', 'bill_lines', 'payments', 'expenses', 'audit_log', 'number_series', 'device_series'];
+    const tables = ['items', 'item_aliases', 'item_stock', 'stock_movements', 'customers', 'customer_ledger', 'bills', 'bill_lines', 'payments', 'expenses', 'supplier_bills', 'supplier_bill_images', 'audit_log', 'number_series', 'device_series'];
     for (const t of tables) {
       const r = await asApp(A.shopId!, A.userId, (db) => db.query(`select distinct shop_id from ${t}`));
       expect({ t, shops: r.rows.map((x) => x.shop_id) }).toEqual({ t, shops: [A.shopId] });

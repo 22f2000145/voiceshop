@@ -149,7 +149,11 @@ export default async function shopRoutes(app: FastifyInstance, svc: Services) {
     return inShop(svc, req, async (ctx) => {
       await ctx.require('shop.edit');
       const before = (await ctx.db.query('select * from shops where id = $1 for update', [ctx.shopId])).rows[0];
-      const settings = body.settings ? schemas.ShopSettings.parse({ ...(before.settings ?? {}), ...body.settings }) : before.settings;
+      // .partial() still fills defaults, so keep only the keys that were really sent
+      const sent = Object.fromEntries(Object.entries(body.settings ?? {}).filter(([k]) => k in ((req.body as any).settings ?? {})));
+      const was = schemas.ShopSettings.parse(before.settings ?? {});
+      if (sent.ai_enabled !== undefined && sent.ai_enabled !== was.ai_enabled && ctx.role !== 'owner') throw E.forbidden('Only the owner can switch AI on or off.');
+      const settings = body.settings ? schemas.ShopSettings.parse({ ...was, ...sent }) : before.settings;
       const next = {
         name: body.name ?? before.name,
         address: body.address === undefined ? before.address : body.address,

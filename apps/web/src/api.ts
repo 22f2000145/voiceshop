@@ -155,8 +155,8 @@ export async function requestOtp(phone: string) {
   return parse(await raw('POST', '/v1/auth/otp/request', { phone }));
 }
 
-export async function verifyOtp(phone: string, code: string) {
-  const j = await parse(await raw('POST', '/v1/auth/otp/verify', { phone, code, device_label: deviceLabel() }));
+export async function verifyOtp(phone: string, code: string, isOwner: boolean) {
+  const j = await parse(await raw('POST', '/v1/auth/otp/verify', { phone, code, device_label: deviceLabel(), is_owner: isOwner }));
   if (j.access_token) setAccess(j.access_token, j.expires_in);
   return j;
 }

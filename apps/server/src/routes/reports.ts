@@ -60,6 +60,7 @@ const EXPORTS: Record<string, string> = {
                       l.bill_discount_share_paise, l.net_paise, l.unit_cost_paise from bill_lines l join bills b on b.id = l.bill_id order by b.completed_at, l.line_no`,
   payments: `select id, bill_id, customer_id, mode, amount_paise, direction, status, upi_ref, received_at from payments order by received_at`,
   ledger: `select l.id, l.customer_id, c.name as customer, l.kind, l.amount_paise, l.bill_id, l.note, l.occurred_at from customer_ledger l join customers c on c.id = l.customer_id order by l.occurred_at`,
+  supplier_bills: `select id, status, supplier_name, bill_no, bill_date::text as bill_date, total_paise, paid_paise, lines, purchase_id, saved_at from supplier_bills order by bill_date`,
   expenses: `select id, category, amount_paise, mode, note, occurred_at from expenses order by occurred_at`,
   stock_movements: `select m.id, m.item_id, i.name as item, m.delta_milli, m.reason, m.ref_type, m.ref_id, m.unit_cost_paise, m.occurred_at from stock_movements m join items i on i.id = m.item_id order by m.occurred_at`,
 };
@@ -138,6 +139,14 @@ export default async function reportRoutes(app: FastifyInstance, svc: Services) 
           [from, to],
         ),
       ]);
+      const buy = (
+        await ctx.db.query(
+          `select coalesce(sum(total_paise) filter (where bill_date >= ($1::timestamptz at time zone 'Asia/Kolkata')::date and bill_date < ($2::timestamptz at time zone 'Asia/Kolkata')::date), 0) as bought,
+                  coalesce(sum(total_paise - paid_paise), 0) as due
+             from supplier_bills where status = 'saved'`,
+          [from, to],
+        )
+      ).rows[0];
       const itemRows = items.rows.map((r) => ({ ...r, qty_milli: Number(r.qty_milli), sales_paise: Number(r.sales_paise) }));
       const known = itemRows.filter((r) => !r.cost_unknown);
       const cogs = known.reduce((s, r) => s + Number(r.cost_paise), 0);
@@ -163,6 +172,9 @@ export default async function reportRoutes(app: FastifyInstance, svc: Services) 
         voids: { count: voids.rows[0].n, amount_paise: voids.rows[0].amount },
         ...(ctx.can('cost.view')
           ? {
+              // not part of profit: profit already counts the cost of what was sold
+              purchases_paise: Number(buy.bought),
+              supplier_due_paise: Number(buy.due),
               profit: {
                 sales_with_known_cost_paise: knownSales,
                 cost_of_goods_paise: cogs,

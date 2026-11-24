@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { SignJWT } from 'jose';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { approval, caller, login, newPhone, ORIGIN, ownerWithShop, refresh, setupApp, type Ctx } from './helpers';
+import { addMember, approval, caller, login, newPhone, ORIGIN, ownerWithShop, refresh, setupApp, type Ctx } from './helpers';
 
 let c: Ctx;
 beforeAll(async () => {
@@ -221,6 +221,31 @@ describe('new device approval (SIM-swap protection)', () => {
     expect((await caller(c, first)('POST', `/v1/auth/devices/${devId}/approve`, { pin: '0000' })).statusCode).toBe(401);
     expect((await caller(c, first)('POST', `/v1/auth/devices/${devId}/approve`, { pin: '5927' })).statusCode).toBe(200);
     expect((await refresh(c, second)).res.statusCode).toBe(200);
+  });
+
+  it('the owner box skips the wait for an owner, but not for staff or with a wrong code', async () => {
+    const O = await ownerWithShop(c);
+    const S = await addMember(c, O, 'staff');
+    const tryLogin = async (phone: string, is_owner: boolean, wrong = false) => {
+      c.svc.limiter.reset();
+      await c.owner.query(`update otp_codes set created_at = created_at - interval '31 seconds'`);
+      const call = caller(c);
+      await call('POST', '/v1/auth/otp/request', { phone });
+      const real = c.sms.last.get(`+91${phone}`)!;
+      const code = wrong ? (real === '000000' ? '111111' : '000000') : real;
+      return { real, call, r: await call('POST', '/v1/auth/otp/verify', { phone, code, is_owner }) };
+    };
+    const own = (await tryLogin(O.phone, true)).r;
+    expect(own.json().status).toBe('ok');
+    expect((await caller(c, { access: own.json().access_token })('GET', '/v1/me')).json().shops[0].id).toBe(O.shopId);
+    expect((await tryLogin(O.phone, false)).r.json().status).toBe('pending_approval');
+    expect((await tryLogin(O.phone, true, true)).r.statusCode).toBe(400);
+    const st = await tryLogin(S.phone, true);
+    expect(st.r.json().error.code).toBe('NOT_OWNER');
+    expect(st.r.headers['set-cookie']).toBeUndefined();
+    const retry = await st.call('POST', '/v1/auth/otp/verify', { phone: S.phone, code: st.real, is_owner: false });
+    expect(retry.json().status).toBe('pending_approval');
+    expect((await tryLogin(newPhone(), true)).r.json().status).toBe('ok');
   });
 
   it('a pending device is auto-approved only after the cool-off', async () => {
