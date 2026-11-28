@@ -34,7 +34,7 @@ After pulling new code, run `npm run db:start` again: it applies new database mi
 | Command | Does |
 |---|---|
 | `npm test` | All tests (core + server; each run starts its own throwaway database) |
-| `npm run test:e2e -w @voiceshop/web` | Browser tests: builds the web app, runs it in Chromium (phone size) against the real API, a throwaway database, a fake microphone and a scripted AI. Once: `npx playwright install chromium` |
+| `npm run test:e2e -w @voiceshop/web` | Browser tests (see [Tests](#tests)) |
 | `npm run sms:test` | Local receiver that prints OTPs when `SMS_PROVIDER=webhook` points at it |
 | `npm run typecheck` | TypeScript check of all three parts |
 | `npm run build -w @voiceshop/web` | Production build of the web app into `apps/web/dist` |
@@ -59,6 +59,7 @@ apps/server/       API (Fastify + PostgreSQL)
 apps/web/          React web app
   src/screens/       Billing (own folder), Items, Khata, Stock, Reports, More
   src/voice.ts       microphone and speech        src/api.ts   API calls and login tokens
+  e2e/               browser tests (Playwright) + e2e/server.ts, the test server they run against
 
 docs/              architecture.md · voice.md · security.md · ai.md · sms.md
 ```
@@ -78,6 +79,25 @@ Start with [docs/architecture.md](docs/architecture.md) for how the parts fit to
 - **WhatsApp (click-to-send):** bill receipt, udhaar reminder with UPI ID, payment received, owner's daily summary.
 - **Reports:** sales, estimated profit, payment split, top items, udhaar, staff voids/returns, expenses. Audit log, CSV export.
 - **Staff:** managers and staff with fixed permissions the owner can adjust.
+
+## Tests
+
+| Suite | Count | Covers |
+|---|---|---|
+| `packages/core` | 175 | Voice parser (incl. a corpus of shop sentences, Devanagari), money and bill maths (property-based), units, permissions |
+| `apps/server` | 144 | Every API endpoint, permissions, cross-shop isolation (row-level security), append-only history, login and PIN security |
+| `apps/web/e2e` | 70 | The real web app in Chromium at phone size, against the real API and a throwaway database |
+
+The browser tests drive the app like a shopkeeper: OTP login and PIN, billing by typing and by voice (a fake microphone, Hinglish
+and Devanagari, list mode, "haan" by voice), cash / UPI / card / udhaar with credit limit and owner PIN, hold and resume, undo,
+khata payments and opening udhaar, items and pack sizes, Ready list import, stock counts and damage, wholesaler bills read by AI,
+returns and voids, staff permissions, reports, app lock, CSV export, and that a double tap never saves anything twice.
+AI answers are scripted, so no key is needed. Security checks: HTML in names never runs, login tokens are not readable by page
+scripts, and the Content-Security-Policy blocks outside scripts.
+
+First time only: `npx playwright install --with-deps chromium` (Linux needs the `--with-deps` system libraries, which need sudo).
+On failure, `apps/web/test-results/` has a screenshot and a trace per test (`npx playwright show-trace <trace.zip>`).
+CI runs all three suites on every push.
 
 ## Still to do
 
