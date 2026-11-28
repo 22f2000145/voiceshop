@@ -34,6 +34,7 @@ After pulling new code, run `npm run db:start` again: it applies new database mi
 | Command | Does |
 |---|---|
 | `npm test` | All tests (core + server; each run starts its own throwaway database) |
+| `npm run test:e2e -w @voiceshop/web` | Browser tests: builds the web app, runs it in Chromium (phone size) against the real API, a throwaway database, a fake microphone and a scripted AI. Once: `npx playwright install chromium` |
 | `npm run sms:test` | Local receiver that prints OTPs when `SMS_PROVIDER=webhook` points at it |
 | `npm run typecheck` | TypeScript check of all three parts |
 | `npm run build -w @voiceshop/web` | Production build of the web app into `apps/web/dist` |
@@ -86,4 +87,4 @@ Start with [docs/architecture.md](docs/architecture.md) for how the parts fit to
 | Then | Hosting (AWS Mumbai) · pilot with 10–20 shops · grow the voice corpus with real shop sentences |
 | Later (phase 2+) | Android app with offline sync · GST invoices · printer · automatic WhatsApp (Business API) |
 
-Known limits: the web app needs the internet (no offline mode until Android); the web screens have no automated tests yet; the voice corpus was written by us, not recorded in shops; Ready list prices and kg/litre factors are rough starting values.
+Known limits: the web app needs the internet (no offline mode until Android); the voice corpus was written by us, not recorded in shops; Ready list prices and kg/litre factors are rough starting values.

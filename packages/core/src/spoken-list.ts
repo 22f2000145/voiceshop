@@ -33,7 +33,11 @@ export function joinHeard(parts: string[], cat: CatalogueEntry[]): string {
     const nextText = normalise(part);
     const next = parseItemPhrases(nextText)[0];
     let sep = ' ';
-    if (prev && next) {
+    if (prev && !next) {
+      // only a quantity ("500 ml"): it finishes the item before it ("atta" + "do kilo") only when that item has
+      // no quantity yet; otherwise it starts the next item ("do kilo atta" + "500 ml" + "doodh")
+      if (prev.qty.milli !== undefined || prev.qty.amountPaise !== undefined) sep = ', ';
+    } else if (prev && next) {
       const startsWithNumber = isNumberWord(nextText.split(' ')[0] ?? '');
       const together = matchItem(`${prev.query} ${next.query}`, cat).candidates[0];
       const oneItem = !startsWithNumber && !!together && together.score >= 0.95;

@@ -252,7 +252,9 @@ const RE = {
   topItems: /\b(sabse zyada|sabse jyada|sabse jada|best sell|top item|top selling|sabse adhik)\b/,
   report: /\b(kitna bika|kitni bikri|bikri|sale|sales|munafa|munaafa|profit|faayda|fayda|kamai|kamaai|hisaab|hisab|galla|kitna kamaya|kitna aaya)\b/,
   expense: /\b(bijli|light bill|electricity|kiraya|kiraaya|rent|salary|tankhwah|tankha|pagaar|chai|chaay|nashta|transport|bhada|bhaada|auto|tempo|repair|marammat|kharcha|kharch|expense)\b/,
-  stockIn: /\b(aayi|aaya|aaye|ayi|aya|aye|aai|aagaya|aa gaya|aa gaye|aa gayi|received|stock in|maal aaya|maal aya|khareeda|kharida|purchase|bought)\b/,
+  // longer phrases first, so "maal aaya 10 kg cheeni" matches as a whole; Devanagari arrives as aayaa / aaee / aae
+  priceWord: /^(rs|rupay|rupaye|rupaya|rupees?|ka|ki|ke|wala|wali|wale|vaala|vaalee|vaale)$/,
+  stockIn: /\b(maal aaya|maal aayaa|maal aaye|maal aaee|maal aaya hai|maal aya|stock aaya|stock aayaa|aa gaya|aa gaye|aa gayi|aa gayaa|aa gaee|aa gae|aagaya|aayi|aaya|aaye|aayaa|aaee|aae|aayee|ayi|aya|aye|aai|received|stock in|khareeda|kharida|khareedaa|kharidaa|purchase|bought)\b/,
   adjust: /\b(toot|tut|tute|toote|tuta|toota|phat|fat|phoot|kharab|sad gaye|sad gaya|damage|damaged|broken|chori|chura|stolen|theft|expire|expired|expiry|khud ke liye|ghar ke liye|ghar le gaye|self use|gal gaye)\b/,
   returned: /\b(wapas|vapas|wapis|return|returned|lautaya|lautaye)\b/,
   addItem: /\b(naya item|nayi item|new item|naya saman|naya samaan|naya product|item jodo|item add)\b/,
@@ -349,7 +351,8 @@ function parseOne(t: string): Command[] {
     return [{ intent: 'EXPENSE', category, amountPaise: lastAmountIn(t)!, note: t.slice(0, 120) }];
   }
 
-  if (RE.report.test(t) && !RE.stockIn.test(t)) {
+  // "kitna aaya" asks about takings; "aaya" alone is goods arriving
+  if (RE.report.test(t) && (!RE.stockIn.test(t) || /\bkitna (aaya|aayaa)\b/.test(t))) {
     const metric = /munafa|munaafa|profit|faayda|fayda|kamai|kamaai|kamaya/.test(t) ? 'profit' : 'sales';
     return [{ intent: 'REPORT', period: periodOf(t), metric }];
   }
@@ -370,9 +373,27 @@ function parseOne(t: string): Command[] {
     const m = RE.stockIn.exec(t)!;
     const before = t.slice(0, m.index).trim();
     const after = t.slice(m.index + m[0].length).trim();
-    const items = parseItemPhrases(before);
+    let items = parseItemPhrases(before);
+    let costText = after;
+    if (!items.length && after) {
+      // "maal aaya 10 kg cheeni 40 rs kg": the items come after the word, then (optionally) the price.
+      // The price is the last number followed by a price word ("40 rs", "300 ki peti", "12 wali").
+      const toks = after.split(' ');
+      let cut = toks.length;
+      for (let i = toks.length - 1; i >= 0; i--) {
+        if (!isNumberWord(toks[i]!) || (i > 0 && isNumberWord(toks[i - 1]!))) continue;
+        const n = readNumber(toks, i);
+        if (n && RE.priceWord.test(toks[i + n.length] ?? '')) {
+          cut = i;
+          break;
+        }
+      }
+      items = parseItemPhrases(toks.slice(0, cut).join(' '));
+      costText = toks.slice(cut).join(' ');
+    }
     let unitCost: { pricePaise: number; unit?: SpokenUnit } | undefined;
-    if (after) {
+    if (costText) {
+      const after = costText;
       const toks = after.split(' ');
       const idx = toks.findIndex((x) => isNumberWord(x));
       if (idx >= 0) {

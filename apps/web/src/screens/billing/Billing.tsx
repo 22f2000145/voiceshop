@@ -14,7 +14,7 @@ import { empty, load, save, type Draft } from './draft';
 import { ItemSearch, QuickAdd } from './ItemSearch';
 import { Chat } from '../../Chat';
 import { QtyCard, reviewPhrase, ReviewSheet, type ReviewRow } from './ReviewSheet';
-import { PaySheet } from './PaySheet';
+import { PaySheet, type PayMode, type PayWith } from './PaySheet';
 import { Receipt } from './Receipt';
 
 /** `rest` = what still has to happen after this card; closing a card never throws the other items away. */
@@ -39,7 +39,9 @@ export default function Billing({ me }: { me: Me }) {
   const [interim, setInterim] = useState('');
   const [log, setLog] = useState<Array<{ who: 'you' | 'app'; text: string }>>([]);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [paying, setPaying] = useState(false);
+  const [paying, setPayingState] = useState(false);
+  const [payWith, setPayWith] = useState<PayWith | null>(null);
+  const setPaying = (on: boolean) => { setPayingState(on); if (!on) setPayWith(null); };
   const [done, setDone] = useState<any>(null);
   const [typed, setTyped] = useState('');
   const [err, setErr] = useState<unknown>(null);
@@ -239,8 +241,9 @@ export default function Billing({ me }: { me: Me }) {
             else say(`${c.customer} — customer chuniye.`);
             setDraft(d);
           }
+          // the sheet may not be open yet, so the spoken mode goes in as a prop (an event would be lost)
+          setPayWith({ mode: c.intent.slice(4).toLowerCase() as PayMode, ...(c.intent === 'PAY_CASH' && c.tenderedPaise ? { tenderedPaise: c.tenderedPaise } : {}) });
           setPaying(true);
-          window.dispatchEvent(new CustomEvent('vs-pay', { detail: { mode: c.intent.slice(4).toLowerCase(), tendered: c.intent === 'PAY_CASH' ? c.tenderedPaise : undefined } }));
           return;
         }
         case 'HOLD_BILL': {
@@ -765,6 +768,7 @@ export default function Billing({ me }: { me: Me }) {
           draft={draft}
           customers={customers}
           shop={shopInfo}
+          want={payWith}
           onCustomer={(id) => setDraft({ ...draft, customer_id: id }, false)}
           onClose={() => setPaying(false)}
           onDone={(res) => {

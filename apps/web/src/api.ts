@@ -18,7 +18,9 @@ const SHOP_KEY = 'vs.shop';
 
 export function currentShopId(): string | null {
   try {
-    return localStorage.getItem(SHOP_KEY);
+    const id = localStorage.getItem(SHOP_KEY);
+    // anything else (an old or damaged value) would make the server refuse the refresh and sign the user out
+    return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
   } catch {
     return null;
   }
@@ -111,10 +113,6 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
   const headers: Record<string, string> = { authorization: `Bearer ${access}` };
   if (opts.approval) headers['x-owner-approval'] = opts.approval;
   const res = await raw(method, `/v1${path}`, body, headers);
-  if (res.status === 401 && !opts.noRetry) {
-    clearSession();
-    return api(method, path, body, { ...opts, noRetry: true });
-  }
   try {
     return (await parse(res)) as T;
   } catch (e) {
@@ -123,7 +121,15 @@ export async function api<T = any>(method: string, path: string, body?: unknown,
       if (!token) throw e;
       return api(method, path, body, { ...opts, approval: token });
     }
-    if (e instanceof ApiError && e.status === 401) onLoggedOut();
+    // Only an expired/invalid session is a reason to refresh or sign out. A wrong PIN is also a 401, and must
+    // neither be re-sent (that would count as a second wrong try) nor end the session.
+    if (e instanceof ApiError && e.status === 401 && e.code !== 'PIN_WRONG') {
+      if (!opts.noRetry) {
+        clearSession();
+        return api(method, path, body, { ...opts, noRetry: true });
+      }
+      onLoggedOut();
+    }
     throw e;
   }
 }

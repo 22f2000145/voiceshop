@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { api, newId } from '../api';
+import { api } from '../api';
 import type { Me } from '../App';
-import { Button, ErrorText, Field, Modal, qtyText, rs, toPaise, useAsync } from '../ui';
+import { Button, ErrorText, Field, Modal, qtyText, rs, toPaise, useAction, useAsync } from '../ui';
 import type { Item } from '../types';
 import StarterCatalogue from './StarterCatalogue';
 
@@ -52,9 +52,8 @@ function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; o
   const [err, setErr] = useState<unknown>(null);
   const canPrice = !item || perms.includes('item.price');
   const canCost = perms.includes('cost.view');
-  const save = async () => {
-    setErr(null);
-    try {
+  const act = useAction();
+  const save = () => act.run(async () => {
       const p = toPaise(price);
       if (p === null) throw new Error('Daam sahi daalein.');
       const c = cost ? toPaise(cost) : null;
@@ -81,10 +80,7 @@ function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; o
         for (const a of aliases.split(',').map((x) => x.trim()).filter(Boolean)) await api('POST', `/items/${item.id}/aliases`, { alias: a });
       }
       onSaved();
-    } catch (e) {
-      setErr(e);
-    }
-  };
+  }, setErr);
   return (
     <Modal title={item ? item.name : 'Naya item'} onClose={onClose}>
       <Field label="Naam"><input value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Field>
@@ -102,7 +98,7 @@ function ItemForm({ me, item, onClose, onSaved }: { me: Me; item: Item | null; o
       {item && <p className="muted small">Naam: {item.aliases.map((a) => a.alias).join(', ')}</p>}
       <ErrorText error={err} />
       <div className="row">
-        <Button big onClick={save}>Save</Button>
+        <Button big disabled={act.busy} onClick={() => void save()}>Save</Button>
         {item && perms.includes('item.archive') && (
           <Button kind="danger" onClick={async () => { try { await api('POST', `/items/${item.id}/archive`); onSaved(); } catch (e) { setErr(e); } }}>Archive</Button>
         )}
@@ -165,13 +161,14 @@ function PackSizes({ unit, rows, onChange }: { unit: Item['unit']; rows: PackRow
 function StockInline({ item, onDone }: { item: Item; onDone: () => void }) {
   const [qty, setQty] = useState('');
   const [err, setErr] = useState<unknown>(null);
+  const act = useAction();
   return (
     <div className="row">
       <input inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} placeholder={`Maal aaya (${item.unit})`} aria-label="Stock received" />
-      <Button kind="ghost" onClick={async () => {
+      <Button kind="ghost" disabled={act.busy} onClick={() => {
         const m = Math.round(Number(qty) * 1000);
         if (!Number.isFinite(m) || m <= 0) return setErr(new Error('Quantity sahi daalein.'));
-        try { await api('POST', '/stock/in', { client_id: newId(), lines: [{ item_id: item.id, qty_milli: m }] }); onDone(); } catch (e) { setErr(e); }
+        void act.run(async (client_id) => { await api('POST', '/stock/in', { client_id, lines: [{ item_id: item.id, qty_milli: m }] }); onDone(); }, setErr);
       }}>+ Stock</Button>
       <ErrorText error={err} />
     </div>

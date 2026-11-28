@@ -66,6 +66,15 @@ describe('joinHeard (pauses)', () => {
     expect(j('2 kg aata', '2 ltr sarson tel and', '2 maggie')).toEqual(THREE);
     expect(j('दो किलो आटा', 'दो लीटर सरसों तेल', 'दो मैगी')).toEqual(THREE);
   });
+  it('a quantity said alone belongs to the next item when the one before already has a quantity', () => {
+    expect(j('do kilo atta', '500 ml', 'doodh')).toEqual(['Atta loose 2', 'Doodh 0.5']);
+    expect(j('teen maggi', 'aadha kilo', 'cheeni')).toEqual(['Maggi 3', 'Cheeni 0.5']);
+    expect(j('दो किलो आटा', 'आधा लीटर', 'दूध')).toEqual(['Atta loose 2', 'Doodh 0.5']);
+  });
+  it('a quantity said alone finishes the item before it when that item had none', () => {
+    expect(j('atta', 'do kilo')).toEqual(['Atta loose 2']);
+    expect(j('atta', 'do kilo', 'teen maggi')).toEqual(['Atta loose 2', 'Maggi 3']);
+  });
 });
 
 describe('pickTranscript', () => {
@@ -74,5 +83,38 @@ describe('pickTranscript', () => {
     expect(pickTranscript(['do kilo qzart', 'sau kilo atta'], kirana)).toBe('do kilo qzart');
     expect(pickTranscript(['total', 'do kilo atta'], kirana)).toBe('total');
     expect(pickTranscript(['do maggi', 'do maggi aur atta'], kirana)).toBe('do maggi');
+  });
+});
+
+describe('stock arriving (said many ways)', () => {
+  const stockIn = (t: string) => {
+    const c = parseCommand(t).commands;
+    expect(c).toHaveLength(1);
+    expect(c[0]!.intent, t).toBe('STOCK_IN');
+    return c[0] as Extract<ReturnType<typeof parseCommand>['commands'][number], { intent: 'STOCK_IN' }>;
+  };
+  it('items before the word', () => {
+    expect(stockIn('10 kilo cheeni aayi 40 rupay kilo')).toMatchObject({ items: [{ query: 'cheeni', qty: { milli: 10000, unit: 'kg' } }], unitCost: { pricePaise: 4000, unit: 'kg' } });
+  });
+  it('items after a leading "maal aaya" / "stock aaya", price at the end', () => {
+    expect(stockIn('maal aaya 10 kilo cheeni 40 rupay kilo')).toMatchObject({ items: [{ query: 'cheeni', qty: { milli: 10000 } }], unitCost: { pricePaise: 4000, unit: 'kg' } });
+    expect(stockIn('maal aaya 20 peti parle g 300 ki peti')).toMatchObject({ items: [{ query: 'parle g', qty: { milli: 20000, unit: 'peti' } }], unitCost: { pricePaise: 30000, unit: 'peti' } });
+    expect(stockIn('stock aaya do bora chawal 1500 ka bora')).toMatchObject({ items: [{ query: 'chawal' }], unitCost: { pricePaise: 150000, unit: 'bora' } });
+    expect(stockIn('maal aaya 50 maggi')).toMatchObject({ items: [{ query: 'maggi', qty: { milli: 50000 } }] });
+    expect(stockIn('maal aaya 50 maggi').unitCost).toBeUndefined();
+  });
+  it('Devanagari, as Chrome hi-IN sends it', () => {
+    expect(stockIn('दस किलो चीनी आई चालीस रुपये किलो')).toMatchObject({ items: [{ qty: { milli: 10000, unit: 'kg' } }], unitCost: { pricePaise: 4000, unit: 'kg' } });
+    expect(stockIn('पचास मैगी आई बारह वाली')).toMatchObject({ items: [{ qty: { milli: 50000 } }], unitCost: { pricePaise: 1200 } });
+    expect(stockIn('दस किलो चीनी आया').items).toHaveLength(1);
+    expect(stockIn('बीस पेटी पारले जी आए')).toMatchObject({ items: [{ qty: { milli: 20000, unit: 'peti' } }] });
+    expect(stockIn('माल आया दस किलो चीनी चालीस रुपये किलो')).toMatchObject({ unitCost: { pricePaise: 4000 } });
+  });
+  it('"kitna aaya" is a question about takings, not stock', () => {
+    expect(parseCommand('aaj kitna aaya').commands[0]!.intent).toBe('REPORT');
+  });
+  it('billing sentences are unchanged', () => {
+    expect(parseCommand('do kilo atta teen maggi').commands[0]!.intent).toBe('ADD_TO_BILL');
+    expect(parseCommand('do sau ka tel').commands[0]!.intent).toBe('ADD_TO_BILL');
   });
 });

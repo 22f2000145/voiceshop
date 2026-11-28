@@ -292,10 +292,13 @@ function ShopPicker({ me, onPick }: { me: Me; onPick: (id: string) => void }) {
 
 function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   const [err, setErr] = useState<unknown>(null);
+  const [tries, setTries] = useState(0); // a fresh, empty pad after each wrong try
   return (
     <div className="lock">
       <ErrorText error={err} />
       <PinPad
+        key={tries}
+        note={err ? 'Galat PIN, phir se daalein' : undefined}
         title="App locked — PIN daalo"
         onDone={async (p) => {
           if (!p) return;
@@ -304,6 +307,7 @@ function LockScreen({ onUnlock }: { onUnlock: () => void }) {
             onUnlock();
           } catch (e) {
             setErr(e);
+            setTries((n) => n + 1);
           }
         }}
       />

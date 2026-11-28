@@ -81,4 +81,4 @@ app.post('/customers/:id/payments', async (req) => {
 | `apps/server/test/*.test.ts` | Every endpoint, permissions, cross-shop isolation, append-only rules, login security |
 | `apps/server/test/routes.test.ts` | Fails if a new endpoint is added without being listed (so nothing is exposed by accident) |
 
-The web screens have no automated tests yet.
+| `apps/web/e2e/*.spec.ts` | Browser tests of every screen (Playwright, Chromium at phone size): login, billing by typing and by voice (fake mic, Devanagari too), payments, khata, stock, items, wholesaler bills, staff permissions, reports, double taps, XSS/CSP. `e2e/server.ts` starts the real API + a throwaway database; tests read OTPs and script the AI through a separate test-only port |

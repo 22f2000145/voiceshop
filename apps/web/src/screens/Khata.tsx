@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { api, newId } from '../api';
 import type { Me } from '../App';
-import { Button, ErrorText, Field, Modal, rs, toPaise, useAsync, WhatsAppButton } from '../ui';
+import { Button, ErrorText, Field, Modal, rs, toPaise, useAction, useAsync, WhatsAppButton } from '../ui';
 import type { Customer } from '../types';
 
 type FullCustomer = Customer & { area: string | null; phone?: string | null; anonymised: boolean };
@@ -90,7 +90,7 @@ function OpeningBalance({ c, onDone }: { c: Customer; onDone: () => void }) {
   const [amt, setAmt] = useState('');
   const [confirm, setConfirm] = useState<number | null>(null);
   const [err, setErr] = useState<unknown>(null);
-  const [id] = useState(newId);
+  const act = useAction();
   return (
     <div className="subcard">
       <p className="small"><strong>Purana baaki</strong> (paper khata se). Sirf ek baar daal sakte hain.</p>
@@ -103,9 +103,10 @@ function OpeningBalance({ c, onDone }: { c: Customer; onDone: () => void }) {
         <div className="warn">
           <p>{c.name} ka purana baaki {rs(confirm)}? Baad mein badal nahi sakte.</p>
           <div className="row">
-            <Button onClick={async () => {
-              try { await api('POST', `/customers/${c.id}/opening`, { client_id: id, amount_paise: confirm }); onDone(); } catch (e) { setErr(e); setConfirm(null); }
-            }}>Haan, sahi hai</Button>
+            <Button disabled={act.busy} onClick={() => void act.run(async (client_id) => {
+              await api('POST', `/customers/${c.id}/opening`, { client_id, amount_paise: confirm });
+              onDone();
+            }, (e) => { setErr(e); if (e) setConfirm(null); })}>Haan, sahi hai</Button>
             <Button kind="ghost" onClick={() => setConfirm(null)}>Nahi</Button>
           </div>
         </div>
@@ -126,6 +127,8 @@ function Ledger({ me, c, onClose }: { me: Me; c: Customer; onClose: () => void }
   const [err, setErr] = useState<unknown>(null);
   const [confirm, setConfirm] = useState<number | null>(null);
   const [paid, setPaid] = useState<string | null>(null);
+  const pay = useAction();
+  const erase = useAction();
   const bal = data.data?.customer.balance_paise ?? c.balance_paise;
   const shop = me.current_shop!.name;
   const statement = `${shop}\n${name} ji, aapka baaki: ${rs(bal)}.\nDhanyavaad.`;
@@ -148,12 +151,10 @@ function Ledger({ me, c, onClose }: { me: Me; c: Customer; onClose: () => void }
         <div className="warn">
           <p>{rs(confirm)} mile? Purana {rs(bal)} → naya {rs(bal - confirm)}</p>
           <div className="row">
-            <Button onClick={async () => {
-              try {
-                const r = await api<{ payment_id: string }>('POST', `/customers/${c.id}/payments`, { client_id: newId(), amount_paise: confirm, mode: 'cash' });
-                setConfirm(null); setAmt(''); setPaid(r.payment_id); data.reload();
-              } catch (e) { setErr(e); }
-            }}>Haan</Button>
+            <Button disabled={pay.busy} onClick={() => void pay.run(async (client_id) => {
+              const r = await api<{ payment_id: string }>('POST', `/customers/${c.id}/payments`, { client_id, amount_paise: confirm, mode: 'cash' });
+              setConfirm(null); setAmt(''); setPaid(r.payment_id); data.reload();
+            }, setErr)}>Haan</Button>
             <Button kind="ghost" onClick={() => setConfirm(null)}>Nahi</Button>
           </div>
         </div>
@@ -171,9 +172,9 @@ function Ledger({ me, c, onClose }: { me: Me; c: Customer; onClose: () => void }
         ))}
       </div>
       {me.current_shop!.role === 'owner' && !data.data?.customer.anonymised && (
-        <Button kind="danger" onClick={async () => {
+        <Button kind="danger" disabled={erase.busy} onClick={() => {
           if (!window.confirm(`${name} ka naam aur phone mita dein? Hisaab ki raqam rahegi.`)) return;
-          try { await api('POST', `/customers/${c.id}/erase`); onClose(); } catch (e) { setErr(e); }
+          void erase.run(async () => { await api('POST', `/customers/${c.id}/erase`); onClose(); }, setErr);
         }}>Customer ka data mitao</Button>
       )}
       {editing && (

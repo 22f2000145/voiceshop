@@ -6,25 +6,25 @@ import { Button, ErrorText, Field, Modal, rs, toPaise } from '../../ui';
 import type { Customer } from '../../types';
 import type { Draft } from './draft';
 
+export type PayMode = 'cash' | 'upi' | 'card' | 'credit';
+export interface PayWith { mode: PayMode; tenderedPaise?: number }
+
 export function PaySheet(p: {
-  total: number; draft: Draft; customers: Customer[]; shop: any; onCustomer: (id: string | null) => void; onClose: () => void; onDone: (r: any) => void;
+  total: number; draft: Draft; customers: Customer[]; shop: any; want?: PayWith | null; onCustomer: (id: string | null) => void; onClose: () => void; onDone: (r: any) => void;
 }) {
-  const [mode, setMode] = useState<'cash' | 'upi' | 'card' | 'credit'>('cash');
-  const [tendered, setTendered] = useState('');
+  const [mode, setMode] = useState<PayMode>(p.want?.mode ?? 'cash');
+  const [tendered, setTendered] = useState(p.want?.tenderedPaise ? String(p.want.tenderedPaise / 100) : '');
   const [qr, setQr] = useState<string | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [limitHit, setLimitHit] = useState<any>(null);
   const clientId = useRef(newId());
+  // a spoken "UPI se" / "udhaar mein" / "500 diye" picks the mode, also while the sheet is already open
   useEffect(() => {
-    const h = (e: Event) => {
-      const d = (e as CustomEvent).detail;
-      setMode(d.mode);
-      if (d.tendered) setTendered(String(d.tendered / 100));
-    };
-    window.addEventListener('vs-pay', h);
-    return () => window.removeEventListener('vs-pay', h);
-  }, []);
+    if (!p.want) return;
+    setMode(p.want.mode);
+    if (p.want.tenderedPaise) setTendered(String(p.want.tenderedPaise / 100));
+  }, [p.want]);
   useEffect(() => {
     if (mode !== 'upi' || !p.shop?.upi_vpa) return setQr(null);
     if (!/^[A-Za-z0-9._-]{2,}@[A-Za-z0-9.-]{2,}$/.test(p.shop.upi_vpa)) return setQr(null);

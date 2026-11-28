@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { api, newId } from '../api';
+import { api } from '../api';
 import type { Me } from '../App';
 import SupplierBills from './SupplierBills';
-import { Button, ErrorText, Field, Modal, qtyText, useAsync } from '../ui';
+import { Button, ErrorText, Field, Modal, qtyText, useAction, useAsync } from '../ui';
 
 const GROUPS: Array<[string, string]> = [
   ['out_of_stock', 'Khatam'],
@@ -54,6 +54,7 @@ function Adjust({ item, onClose, onDone }: { item: any; onClose: () => void; onD
   const [reason, setReason] = useState<'count_adjust' | 'damage' | 'expiry' | 'theft' | 'self_use'>('count_adjust');
   const [qty, setQty] = useState('');
   const [err, setErr] = useState<unknown>(null);
+  const act = useAction();
   return (
     <Modal title={item.name} onClose={onClose}>
       <div className="seg wrap">
@@ -65,13 +66,14 @@ function Adjust({ item, onClose, onDone }: { item: any; onClose: () => void; onD
         <input inputMode="decimal" value={qty} onChange={(e) => setQty(e.target.value)} />
       </Field>
       <ErrorText error={err} />
-      <Button big onClick={async () => {
-        const m = Math.round(Number(qty) * 1000);
+      <Button big disabled={act.busy} onClick={() => {
+        // an empty box is "not typed yet", never 0 (a count of 0 must be typed as 0)
+        const m = qty.trim() ? Math.round(Number(qty) * 1000) : NaN;
         if (!Number.isFinite(m) || m < 0 || (reason !== 'count_adjust' && m === 0)) return setErr(new Error('Quantity sahi daalein.'));
-        try {
-          await api('POST', '/stock/adjust', { client_id: newId(), item_id: item.id, reason, ...(reason === 'count_adjust' ? { counted_milli: m } : { qty_milli: m }) });
+        void act.run(async (client_id) => {
+          await api('POST', '/stock/adjust', { client_id, item_id: item.id, reason, ...(reason === 'count_adjust' ? { counted_milli: m } : { qty_milli: m }) });
           onDone();
-        } catch (e) { setErr(e); }
+        }, setErr);
       }}>Save</Button>
     </Modal>
   );

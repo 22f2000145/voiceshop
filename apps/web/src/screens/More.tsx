@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { api, newId } from '../api';
+import { api } from '../api';
 import type { Me } from '../App';
 import SupplierBills from './SupplierBills';
-import { Button, ErrorText, Field, Modal, PinPad, qtyText, rs, toPaise, useAsync } from '../ui';
+import { Button, ErrorText, Field, Modal, PinPad, qtyText, rs, toPaise, useAction, useAsync } from '../ui';
 
 type Section = null | 'shop' | 'bills' | 'purchases' | 'expenses' | 'staff' | 'devices' | 'audit' | 'data';
 
@@ -127,6 +127,7 @@ function BillDetail({ me, id, onClose }: { me: Me; id: string; onClose: () => vo
   const [mode, setMode] = useState<'cash' | 'upi' | 'credit'>('cash');
   const [reason, setReason] = useState('');
   const [err, setErr] = useState<unknown>(null);
+  const act = useAction();
   const b = d.data?.bill;
   const s = me.current_shop!;
   const canReturn = s.permissions.includes('bill.return') || s.pin_permissions.includes('bill.return');
@@ -152,20 +153,24 @@ function BillDetail({ me, id, onClose }: { me: Me; id: string; onClose: () => vo
               <div className="seg">
                 {(['cash', 'upi', 'credit'] as const).map((m) => <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>{m === 'credit' ? 'Khaate mein' : m}</button>)}
               </div>
-              <Button onClick={async () => {
-                setErr(null);
+              <Button disabled={act.busy} onClick={() => {
                 const lines = Object.entries(ret).map(([bill_line_id, v]) => ({ bill_line_id, qty_milli: Math.round(Number(v) * 1000) })).filter((x) => x.qty_milli > 0);
                 if (!lines.length) return setErr(new Error('Wapas quantity daalein.'));
-                try { const r = await api('POST', `/bills/${id}/returns`, { client_id: newId(), lines, refund_mode: mode }); window.alert(`Wapas dena: ${rs(r.refund_paise)}`); onClose(); } catch (e) { setErr(e); }
+                void act.run(async (client_id) => {
+                  const r = await api('POST', `/bills/${id}/returns`, { client_id, lines, refund_mode: mode });
+                  window.alert(`Wapas dena: ${rs(r.refund_paise)}`);
+                  onClose();
+                }, setErr);
               }}>Wapsi karo</Button>
             </>
           )}
           {canVoid && b.status === 'completed' && b.doc !== 'credit_note' && (
             <>
               <Field label="Void ka kaaran"><input value={reason} maxLength={120} onChange={(e) => setReason(e.target.value)} /></Field>
-              <Button kind="danger" disabled={reason.trim().length < 3} onClick={async () => {
-                try { await api('POST', `/bills/${id}/void`, { reason }); onClose(); } catch (e) { setErr(e); }
-              }}>Bill void karo (PIN)</Button>
+              <Button kind="danger" disabled={act.busy || reason.trim().length < 3} onClick={() => void act.run(async () => {
+                await api('POST', `/bills/${id}/void`, { reason });
+                onClose();
+              }, setErr)}>Bill void karo (PIN)</Button>
             </>
           )}
           <ErrorText error={err} />
@@ -181,6 +186,7 @@ function Expenses() {
   const [amt, setAmt] = useState('');
   const [note, setNote] = useState('');
   const [err, setErr] = useState<unknown>(null);
+  const act = useAction();
   return (
     <div>
       <div className="row">
@@ -191,10 +197,13 @@ function Expenses() {
       </div>
       <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note" maxLength={120} aria-label="Note" />
       <ErrorText error={err} />
-      <Button onClick={async () => {
+      <Button disabled={act.busy} onClick={() => {
         const p = toPaise(amt);
         if (!p) return setErr(new Error('Raqam sahi daalein.'));
-        try { await api('POST', '/expenses', { client_id: newId(), category: cat, amount_paise: p, note: note || null }); setAmt(''); setNote(''); list.reload(); } catch (e) { setErr(e); }
+        void act.run(async (client_id) => {
+          await api('POST', '/expenses', { client_id, category: cat, amount_paise: p, note: note || null });
+          setAmt(''); setNote(''); list.reload();
+        }, setErr);
       }}>Add</Button>
       {list.data?.expenses.map((e: any) => <div className="line" key={e.id}><span>{e.category} {e.note ?? ''}</span><span>{rs(e.amount_paise)}</span></div>)}
     </div>
@@ -207,6 +216,7 @@ function Staff() {
   const [name, setName] = useState('');
   const [role, setRole] = useState<'staff' | 'manager'>('staff');
   const [err, setErr] = useState<unknown>(null);
+  const act = useAction();
   return (
     <div>
       {list.data?.members.map((m: any) => (
@@ -228,7 +238,10 @@ function Staff() {
         <button className={role === 'manager' ? 'on' : ''} onClick={() => setRole('manager')}>Manager</button>
       </div>
       <ErrorText error={err} />
-      <Button onClick={async () => { try { await api('POST', '/members', { phone, role, name: name || null }); setPhone(''); setName(''); list.reload(); } catch (e) { setErr(e); } }}>Add (PIN)</Button>
+      <Button disabled={act.busy} onClick={() => void act.run(async () => {
+        await api('POST', '/members', { phone, role, name: name || null });
+        setPhone(''); setName(''); list.reload();
+      }, setErr)}>Add (PIN)</Button>
       <p className="muted small">Staff apne phone par apne OTP se login karenge.</p>
     </div>
   );

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatPaise } from '@voiceshop/core';
-import { api } from './api';
+import { api, newId } from './api';
 
 export const rs = formatPaise;
 
@@ -94,6 +94,33 @@ export function qtyText(milli: number, unit: string) {
   if (unit === 'pcs') return `${milli / 1000}`;
   if (unit === 'kg') return milli < 1000 ? `${milli} g` : `${milli / 1000} kg`;
   return milli < 1000 ? `${milli} ml` : `${milli / 1000} L`;
+}
+
+/**
+ * One action per tap. A second tap while the first is still running is ignored, and the same client_id is kept
+ * until the action succeeds, so a retry after a network error is applied by the server only once.
+ * `run(fn, onError)`: fn gets the client_id; a thrown error goes to onError (the id is then kept for the retry).
+ */
+export function useAction() {
+  const running = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const id = useRef(newId());
+  const run = async (fn: (clientId: string) => Promise<unknown>, onError: (e: unknown) => void = () => {}) => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    onError(null);
+    try {
+      await fn(id.current);
+      id.current = newId();
+    } catch (e) {
+      onError(e);
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  return { run, busy };
 }
 
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[]) {
